@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">Lighthouse architecture</title>
+  <desc id="d">News, prices and CSV exports are collected on the Mac, triaged by a local model, passed through limits, written and verified with Claude Haiku on Amazon Bedrock, and sent by the Sentinel bot to the owner on Telegram. Feedback goes to nightly dreaming, which updates memory.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker>
+    <style>
+      .box{fill:#fff;stroke:#94a3b8;stroke-width:1.5}
+      .key{fill:#fef3c7;stroke:#d97706;stroke-width:1.5}
+      .cloud{fill:#e0f2fe;stroke:#0284c7;stroke-width:1.5}
+      .h{font-size:17px;font-weight:600;fill:#0f172a}
+      .s{font-size:13.5px;fill:#475569}
+      .l{font-size:13px;fill:#334155}
+      .z{font-size:14px;font-weight:600;fill:#64748b}
+      .e{fill:none;stroke:#475569;stroke-width:1.8;marker-end:url(#a)}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="1198" height="718" rx="14" fill="#fff" stroke="#cbd5e1"/>
+  <rect x="250" y="56" width="650" height="640" rx="14" fill="#f8fafc" stroke="#94a3b8" stroke-dasharray="6 5"/>
+  <text x="30" y="38" class="z">Sources (read only)</text>
+  <text x="250" y="38" class="z">Lighthouse, on your Mac</text>
+  <text x="950" y="38" class="z">Outside services</text>
+
+  <g text-anchor="middle">
+    <rect x="30" y="76" width="165" height="54" rx="9" class="box"/><text x="112" y="99" class="h">News feeds</text><text x="112" y="118" class="s">RSS</text>
+    <rect x="30" y="142" width="165" height="54" rx="9" class="box"/><text x="112" y="165" class="h">Prices</text><text x="112" y="184" class="s">Yahoo Finance</text>
+    <rect x="30" y="208" width="165" height="54" rx="9" class="box"/><text x="112" y="231" class="h">Holdings</text><text x="112" y="250" class="s">CSV export</text>
+
+    <rect x="275" y="130" width="165" height="78" rx="9" class="box"/><text x="357" y="163" class="h">Collect</text><text x="357" y="185" class="s">match, de-duplicate</text>
+    <rect x="495" y="130" width="165" height="78" rx="9" class="box"/><text x="577" y="163" class="h">Triage</text><text x="577" y="185" class="s">local qwen3:8b</text>
+    <rect x="715" y="130" width="165" height="78" rx="9" class="key"/><text x="797" y="157" class="h">Limits in code</text><text x="797" y="177" class="s">cap, quiet hours,</text><text x="797" y="194" class="s">budget, STOP</text>
+
+    <rect x="275" y="278" width="165" height="78" rx="9" class="box"/><text x="357" y="305" class="h">Scheduler</text><text x="357" y="325" class="s">news 15 min,</text><text x="357" y="342" class="s">heartbeat 30 min</text>
+    <rect x="495" y="278" width="165" height="78" rx="9" class="box"/><text x="577" y="311" class="h">Brief queue</text><text x="577" y="333" class="s">for the next morning</text>
+    <rect x="715" y="278" width="165" height="78" rx="9" class="key"/><text x="797" y="311" class="h">Write, verify</text><text x="797" y="333" class="s">cite or drop</text>
+
+    <rect x="275" y="426" width="165" height="78" rx="9" class="box"/><text x="357" y="459" class="h">Terminal agent</text><text x="357" y="481" class="s">six allowed tools</text>
+    <rect x="495" y="426" width="165" height="78" rx="9" class="box"/><text x="577" y="459" class="h">Dreaming</text><text x="577" y="481" class="s">nightly, 02:00</text>
+    <rect x="715" y="426" width="165" height="78" rx="9" class="box"/><text x="797" y="459" class="h">Sentinel bot</text><text x="797" y="481" class="s">answers only you</text>
+
+    <rect x="275" y="574" width="605" height="98" rx="9" class="box"/><text x="577" y="601" class="h">Memory</text>
+    <g class="s">
+      <rect x="291" y="616" width="133" height="42" rx="7" fill="#f1f5f9"/><text x="357" y="642">user: goals, taste</text>
+      <rect x="434" y="616" width="133" height="42" rx="7" fill="#f1f5f9"/><text x="500" y="642">agent: lessons</text>
+      <rect x="577" y="616" width="143" height="42" rx="7" fill="#fef3c7"/><text x="648" y="642">org: rules, locked</text>
+      <rect x="730" y="616" width="134" height="42" rx="7" fill="#f1f5f9"/><text x="797" y="642">Cognee, SQLite</text>
+    </g>
+
+    <rect x="950" y="278" width="220" height="78" rx="9" class="cloud"/><text x="1060" y="311" class="h">Amazon Bedrock</text><text x="1060" y="333" class="s">Claude Haiku</text>
+    <rect x="950" y="426" width="220" height="78" rx="9" class="cloud"/><text x="1060" y="459" class="h">You, on Telegram</text><text x="1060" y="481" class="s">read, tap 👍 👎 🔕 ❓</text>
+    <rect x="950" y="574" width="220" height="78" rx="9" class="cloud"/><text x="1060" y="607" class="h">LangSmith (optional)</text><text x="1060" y="629" class="s">no prompts or replies</text>
+  </g>
+
+  <path class="e" d="M195 103H232V155H273"/><path class="e" d="M195 169H273"/><path class="e" d="M195 235H232V183H273"/>
+  <path class="e" d="M440 169H493"/><path class="e" d="M660 169H713"/>
+  <text x="687" y="122" text-anchor="middle" class="l">score 2–3</text>
+  <path class="e" d="M357 278V210"/>
+  <path class="e" d="M577 208V276"/><text x="585" y="236" class="l">score 1</text>
+  <path class="e" d="M797 208V276"/><text x="805" y="246" class="l">allowed</text>
+  <path class="e" d="M735 208V243H640V276"/><text x="690" y="260" text-anchor="middle" class="l">held back</text>
+  <path class="e" d="M660 317H713"/><text x="687" y="308" text-anchor="middle" class="l">brief</text>
+  <path class="e" d="M880 317H948" marker-start="url(#a)"/>
+  <path class="e" d="M797 356V424"/><text x="805" y="395" class="l">verified text</text>
+  <path class="e" d="M880 465H948" marker-start="url(#a)"/>
+  <path class="e" d="M715 465H662"/><text x="687" y="456" text-anchor="middle" class="l">taps</text>
+  <path class="e" d="M577 504V572"/><text x="585" y="543" class="l">learn, prune</text>
+  <path class="e" d="M357 504V572" marker-start="url(#a)"/>
+  <path class="e" d="M467 574V240H520V210"/><text x="459" y="395" text-anchor="end" class="l">context, learned rules</text>
+  <path class="e" d="M900 613H948" stroke-dasharray="5 4"/>
+</svg>

@@ -1,0 +1,99 @@
+# Sentinel configuration
+
+shadow_mode: true         # true: alerts are logged but not sent; briefs still are
+
+models:
+  local:
+    provider: ollama
+    chat: qwen3:8b          # fallback: qwen3:4b
+    embeddings: nomic-embed-text
+    num_ctx: 16384
+    keep_alive: 10m
+  cloud:
+    provider: bedrock
+    model_id: "<claude-haiku model / inference profile ID from Bedrock console>"
+    region: "<your region>"
+    max_tokens: 1500
+    # USD per million tokens, used for the spend cap. ESTIMATE: Anthropic list
+    # price for Haiku 5.5 + 10% regional premium; confirm in the AWS console.
+    price_input: 0.11
+    price_output: 0.55
+    price_input_long: 0.55      # prompts over 100k tokens
+    price_output_long: 2.75
+  routing:
+    heartbeat_triage: local
+    raw_statement_parsing: local
+    alert_writing: cloud
+    verification: cloud
+    morning_brief: cloud
+    dreaming: cloud
+
+schedules:               # times in your local timezone
+  timezone: "Asia/Kolkata"
+  news_poll: "*/15 * * * *"
+  heartbeat: "*/30 * * * *"
+  morning_brief: "30 8 * * 1-5"    # adjust to before your main market opens
+  weekly_review: "0 10 * * 0"
+  monthly_admin: "0 10 1 * *"
+  dreaming: "0 2 * * *"
+
+thresholds:
+  price_move_daily_pct: 5
+  price_move_weekly_pct: 10
+  escalate_at_score: 2
+  max_unscheduled_alerts_per_day: 3
+  watch_max_days: 30
+  mute_days: 7
+
+governance:
+  bedrock_monthly_budget_usd: 10    # also set an AWS Budget alarm
+  stop_file: STOP
+  allowed_tools:                     # anything not listed is blocked in code
+    - fetch_news
+    - read_holdings
+    - search_memory
+    - write_memory          # user/ and agent/ only
+    - schedule_watch
+    - send_telegram         # owner chat ID only
+  blocked_paths:
+    - memories/org/         # read-only
+
+channels:
+  telegram:
+    bot_token: "${TELEGRAM_BOT_TOKEN}"   # from Keychain/.env, never in git
+    owner_chat_id: "${TELEGRAM_CHAT_ID}"
+
+observability:
+  langsmith_project: sentinel
+  hide_inputs: true
+  hide_outputs: true
+
+news_sources:
+  - type: rss
+    url: "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms"
+  - type: rss
+    url: "https://www.livemint.com/rss/markets"
+  - type: rss
+    url: "https://www.thehindubusinessline.com/markets/feeder/default.rss"
+  - type: rss
+    url: "https://www.rbi.org.in/pressreleases_rss.xml"
+
+# Extra names to look for in headlines, by ticker.
+# Put your own in config.local.yaml, which git ignores and which is merged over this file.
+aliases: {}
+
+# Market-wide topics to follow. Funds are rarely named in the news, so topics matter.
+themes:
+  Mutual fund rules: ["mutual fund", "mutual funds", "AMFI", "expense ratio"]
+  Small and mid caps: ["small-cap", "smallcap", "small cap", "mid-cap", "midcap", "mid cap", "small-caps", "smallcaps", "midcaps"]
+  Large caps and Nifty: ["Nifty", "Sensex"]
+  Interest rates: ["repo rate", "RBI policy", "monetary policy", "rate cut", "rate hike"]
+  Investment tax: ["capital gains tax", "LTCG", "STCG"]
+
+# Column names you have confirmed for broker exports Sentinel does not recognise, e.g.
+#   - {ticker: "Share", quantity: "Held", price: "Rate Today"}
+csv_columns: []
+
+prices:
+  default_suffix: ".NS"         # Yahoo suffix for plain tickers (NSE); "" for US
+  symbols: {}                   # Yahoo symbols by ticker, for funds; see config.local.yaml

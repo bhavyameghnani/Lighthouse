@@ -1,0 +1,28 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# private / generated data
+data/*
+!data/inbox/
+data/inbox/*
+!data/inbox/.gitkeep
+*.db
+*.db-*
+.cognee*
+.data_storage/
+STOP
+
+# personal settings and memory (start from templates/)
+config.local.yaml
+/memories/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# macOS
+.DS_Store
