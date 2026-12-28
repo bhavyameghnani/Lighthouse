@@ -147,21 +147,32 @@ async def verify(settings: Settings, draft: Draft, sources: list[Source]) -> Dra
     )
 
 
-def render(draft: Draft, sources: list[Source], fallback_title: str) -> str:
+def render(
+    draft: Draft,
+    sources: list[Source],
+    fallback_title: str,
+    sections: list[tuple[str, list[Line]]] | None = None,
+) -> str:
     """Plain text with numbered links. Sources without a link are Sentinel's own data."""
     links: list[str] = []
     urls = {s.id: s.url for s in sources}
-    body = []
-    for line in draft.lines:
-        marks = []
-        for url in dict.fromkeys(urls[i] for i in line.source_ids if urls.get(i)):
-            if url not in links:
-                links.append(url)
-            marks.append(f"[{links.index(url) + 1}]")
-        body.append(" ".join(["•", line.text, *marks]))
-    parts = [draft.title or fallback_title, "", *body]
+
+    def bullets(lines: list[Line]) -> list[str]:
+        rows = []
+        for line in lines:
+            marks = []
+            for url in dict.fromkeys(urls[i] for i in line.source_ids if urls.get(i)):
+                if url not in links:
+                    links.append(url)
+                marks.append(f"[{links.index(url) + 1}]")
+            rows.append(" ".join(["•", line.text, *marks]))
+        return rows
+
+    parts = [draft.title or fallback_title, "", *bullets(draft.lines)]
     if draft.question:
         parts += ["", f"To consider: {draft.question}"]
+    for heading, lines in sections or []:
+        parts += ["", heading, *bullets(lines)]
     if links:
         parts += ["", *(f"[{i}] {url}" for i, url in enumerate(links, start=1))]
     return redact("\n".join(parts))

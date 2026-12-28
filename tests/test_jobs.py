@@ -257,7 +257,11 @@ def test_scores(result, targets, learned, score):
 
 @pytest.mark.parametrize(
     ("title", "score"),
-    [("Nifty up 0.4%", 1), ("Nifty sinks 4.1%", 2), ("RBI cuts repo rate to 1.5%", 2), ("Crash?", 1)],
+    [("Nifty up 0.4%", 1), ("Nifty sinks 4.1%", 2), ("RBI cuts repo rate to 1.5%", 2), ("Crash?", 1),
+     ("Sensex settles 340 pts higher, Nifty above 25,350", 1), ("Sensex plunges 2,900 points", 2),
+     ("Sensex settles 340 pts higher; Adani Ports, DRL rise 2%", 1),
+     ("Sensex plunges 2,900 points; IT index slips 1%", 2), ("Midcaps crash in worst day", 2),
+     ("India's decade-long winning run at risk as AI hedge fades", 1)],
 )
 def test_small_moves_and_questions_are_capped(title, score):
     result = triage("large_sector_or_rate_move")

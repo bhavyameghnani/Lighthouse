@@ -7,7 +7,8 @@ from sentinel import portfolio, store
 from sentinel.config import Settings
 from sentinel.governance import check_stop, connect
 from sentinel.ingest import read_holdings
-from sentinel.jobs.alert import Source, compose, holdings_source
+from sentinel.jobs import sector_watch
+from sentinel.jobs.alert import Draft, Line, Source, holdings_source, render, verify, write
 from sentinel.prices import get_move
 
 log = logging.getLogger(__name__)
@@ -32,6 +33,22 @@ async def price_source(settings: Settings) -> Source:
     return Source(id="prices", text="\n".join(await asyncio.to_thread(moves)) or "No prices.")
 
 
+async def main_part(settings: Settings, task: str, sources: list[Source]) -> Draft | None:
+    return await verify(settings, await write(settings, "morning_brief", task, sources), sources)
+
+
+async def sector_part(
+    settings: Settings, items: list[dict[str, str]]
+) -> tuple[list[sector_watch.Section], list[Source]]:
+    """The brief still goes out when this part fails."""
+    try:
+        chosen = await asyncio.to_thread(sector_watch.choose, settings, items)
+        return await sector_watch.build(settings, chosen)
+    except Exception as error:
+        log.warning("no sector section (%s)", type(error).__name__)
+        return [], []
+
+
 async def run(settings: Settings) -> str:
     from sentinel.telegram_bot import send, send_proposal
 
@@ -42,8 +59,8 @@ async def run(settings: Settings) -> str:
         log.warning("weights not refreshed (%s)", type(error).__name__)
     items = store.queued(settings)
     fixed = [x for x in items if x["kind"] in ALWAYS_SHOWN]
-    news = [x for x in items if x["kind"] not in ALWAYS_SHOWN]
-    news.sort(key=lambda x: x["kind"] == "sector")  # news on holdings comes first
+    news = [x for x in items if x["kind"] not in (*ALWAYS_SHOWN, "sector")]
+    sector_news = [x for x in items if x["kind"] == "sector"]
     sources = [
         Source(id=f"item{i}", text=f"{x['kind']}: {x['text']}", url=x["url"])
         for i, x in enumerate(news[:MAX_ITEMS], start=1)
@@ -56,8 +73,14 @@ async def run(settings: Settings) -> str:
         "that matter to these holdings, skipping opinion and duplicates. Use one line for how the "
         "holdings moved. If nothing matters, say so in one line."
     )
-    text = await compose(settings, "morning_brief", task, sources, title)
-    text = text or f"{title}\n\nNothing else could be confirmed for today's brief."
+    draft, (sections, sector_sources) = await asyncio.gather(
+        main_part(settings, task, sources), sector_part(settings, sector_news)
+    )
+    nothing = Line(text="Nothing else could be confirmed for today's brief.", source_ids=[])
+    draft = draft or Draft(title=title, lines=[nothing], question=None)
+    if sections:
+        sections[0] = (f"SECTOR WATCH\n{sections[0][0]}", sections[0][1])
+    text = render(draft, sources + sector_sources, title, sections)
     if fixed:
         notes = [f"• {x['text']}" + (f"\n  {x['url']}" if x["url"] else "") for x in fixed]
         text = "\n".join(["Please note:", *notes, "", text])

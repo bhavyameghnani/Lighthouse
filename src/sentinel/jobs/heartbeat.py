@@ -81,14 +81,29 @@ def percentages(title: str) -> list[float]:
     return [float(n) for n in re.findall(r"(\d+(?:\.\d+)?)\s?(?:%|per ?cent)", title)]
 
 
+def shows_large_move(title: str) -> bool:
+    """Whether the headline itself shows a rate decision or an index or sector move of about 2%."""
+    if re.search(r"\b(repo|rates?|basis points|bps)\b", title, re.IGNORECASE):
+        return True
+    percent = percentages(title)
+    points = [
+        int(n.replace(",", "")) for n in re.findall(r"(\d[\d,]*)\s?(?:points|pts)\b", title, re.I)
+    ]
+    # Roughly 2% of each index; other point moves are judged on the Nifty's scale.
+    enough = 1500 if re.search(r"\bsensex\b", title, re.IGNORECASE) else 450
+    if points:  # a percentage beside index points is often about a single share
+        return max(points) >= enough
+    if percent:
+        return max(percent) >= 2
+    words = r"\b(crash\w*|plunge\w*|plummet\w*|meltdown|bloodbath|worst day|lower circuit)\b"
+    return bool(re.search(words, title, re.IGNORECASE))
+
+
 def capped(title: str, event_type: str) -> bool:
-    """Catch two frequent mistakes: questions, and small daily moves labelled as large ones."""
+    """Catch two frequent mistakes: questions, and vague or small moves labelled as large ones."""
     if title.rstrip().endswith("?"):
         return True
-    moves = percentages(title)
-    about_rates = re.search(r"\b(repo|rates?|basis points|bps)\b", title, re.IGNORECASE)
-    is_move = event_type == "large_sector_or_rate_move" and not about_rates
-    return is_move and bool(moves) and max(moves) < 2
+    return event_type == "large_sector_or_rate_move" and not shows_large_move(title)
 
 
 def final_score(
@@ -103,10 +118,7 @@ def final_score(
     if all(map(sectors.is_indirect, targets)):  # not held directly: usually for the brief only
         if not triage.about_target:
             return 0
-        # The local model also calls vague outlooks a large move, so the headline must show one.
-        moved = triage.event_type == "large_sector_or_rate_move" and max(
-            percentages(title), default=0) >= 2
-        wide = moved or triage.event_type == "tax_or_rule_change"
+        wide = triage.event_type in ("large_sector_or_rate_move", "tax_or_rule_change")
         whole_sector = any(t.startswith(sectors.SECTOR) for t in targets)
         score = min(score, 2 if wide and whole_sector else 1)
     if not held & set(targets):  # market themes alone can never count as critical
@@ -237,7 +249,9 @@ async def check_news(settings: Settings, counts: dict[str, int]) -> None:
             await escalate(settings, event, counts)
         elif score == 1:
             kind = "sector" if all(map(sectors.is_indirect, targets)) else "news"
-            text = f"{item.title}\n{item.summary}\n{sectors.describe(settings, targets)}".strip()
+            # In the brief, code adds sector shares and the funds that hold a company.
+            direct = [t for t in targets if not sectors.is_indirect(t)]
+            text = f"{item.title}\n{item.summary}\n{sectors.describe(settings, direct)}".strip()
             counts["queued"] += store.enqueue(settings, item.url, kind, 1, text, item.url)
         store.save_triage(settings, item.url, targets, result.event_type, score, result.reason)
 

@@ -101,7 +101,7 @@ def _state(settings: Settings) -> dict[str, Any]:
         ],
         "weights": {h.ticker: h.weight for h in summary.holdings},
         "mode": summary.mode,
-        "exposure": sectors.exposure(settings).model_dump(exclude={"companies"}),
+        "exposure": sectors.exposure(settings).model_dump(exclude={"companies", "symbols"}),
         "missing": summary.missing,
         "sips": [s.model_dump() for s in portfolio.sips(settings)],
         "watchlist": [w.model_dump() for w in store.watched_stocks(settings)],

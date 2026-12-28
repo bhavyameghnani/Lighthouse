@@ -85,6 +85,14 @@ def save_triage(
         )
 
 
+def triaged_targets(settings: Settings, urls: list[str]) -> dict[str, list[str]]:
+    with connect(settings) as db:
+        rows = db.execute(
+            f"SELECT url, targets FROM triage WHERE url IN ({','.join('?' * len(urls))})", urls
+        ).fetchall()
+    return {url: targets.split("|") for url, targets in rows}
+
+
 def recent_stories(
     settings: Settings, target: str | None = None, hours: int = 48, min_score: int = 1
 ) -> list[dict[str, Any]]:

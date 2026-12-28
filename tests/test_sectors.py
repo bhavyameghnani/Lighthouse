@@ -60,6 +60,8 @@ def test_failed_refresh_keeps_old_data_and_waits_a_day(owned, monkeypatch):
     ("He says it stocks rally gear", []),
     ("Crude oil jumps", []),  # Energy is below the 5% limit
     ("Fictiva Bank profit falls", ["Company: Fictiva Bank"]),
+    ("Fictiva Bank Securities names new chief", []),
+    ("Fictiva Bank CEO resigns", ["Company: Fictiva Bank"]),
     ("An eternal question", []),
     ("Eternal posts a loss", ["Company: Eternal"]),
 ])
@@ -128,8 +130,10 @@ async def test_heartbeat_queues_sector_news_and_alerts_on_watchlist(owned, monke
     assert sorted(moves) == ["AAA", "NEW", "TECH", "WATCH"]
     queued = {x["url"][-1]: x for x in store.queued(settings)}
     assert {x["kind"] for x in queued.values()} == {"sector"}
-    assert "Fictiva Bank is a top holding of Examplia Fund: 8.0% of that fund." in queued["c"]["text"]
-    assert "Financials make up about 20% of the portfolio" in queued["s"]["text"]
+    assert queued["c"]["text"] == titles["c"]  # code adds the fund later, not the model
+    why = sectors.describe(settings, ["Company: Fictiva Bank", "Sector: Financials"])
+    assert "Fictiva Bank is a top holding of Examplia Fund: 8.0% of that fund." in why
+    assert "Financials make up about 20% of the portfolio" in why
     assert "watchlist and is not held. Reason: results." in sectors.describe(settings, ["WATCH"])
 
 

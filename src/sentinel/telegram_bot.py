@@ -1,5 +1,6 @@
 """Owner-only Telegram bot: sends messages, records feedback, and takes a few commands."""
 
+import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -11,10 +12,11 @@ from telegram.ext import (
     MessageHandler, TypeHandler, filters,
 )
 
-from sentinel import store
+from sentinel import sectors, store
 from sentinel.config import Settings, get_settings, secret
 from sentinel.governance import alerts_today, check_stop, connect, month_spend
 from sentinel.memory import search_events
+from sentinel.prices import get_move
 
 log = logging.getLogger(__name__)
 SIGNALS = {"up": "👍 useful", "down": "👎 noise", "mute": "🔕 mute 7d", "explain": "❓ explain"}
@@ -118,11 +120,50 @@ async def brief(settings: Settings, args: list[str]) -> str:
     return "" if result.startswith("brief sent") else f"Brief: {result}"
 
 
+def _latest(settings: Settings, target: str, count: int) -> list[str]:
+    stories = store.recent_stories(settings, target, hours=72)[:count]
+    return [f"  • {s['title']}\n    {s['url']}" for s in stories]
+
+
+async def show_sectors(settings: Settings, args: list[str]) -> str:
+    """Exposure and the latest headlines. Titles are shown as published, without a model."""
+    known = sectors.exposure(settings)
+    if not known.sectors:
+        return "No sector data yet. It is collected at the next heartbeat."
+    least = settings.thresholds.sector_min_pct
+    lines = ["Your sectors, as a share of the portfolio:"]
+    for name, share in known.sectors.items():
+        lines.append(f"{name}: {share:.1f}%" + ("" if share >= least else " (not followed)"))
+        lines += _latest(settings, sectors.SECTOR + name, 1)
+    if known.uncovered:
+        lines += ["", f"No sector data for: {', '.join(known.uncovered)}"]
+    return "\n".join(lines)
+
+
+async def show_watchlist(settings: Settings, args: list[str]) -> str:
+    stocks = store.watched_stocks(settings)
+    if not stocks:
+        return "Your watchlist is empty. Add stocks in the admin UI: uv run sentinel web"
+    moves = await asyncio.gather(
+        *(asyncio.to_thread(get_move, settings, s.ticker) for s in stocks)
+    )
+    lines = []
+    for stock, move in zip(stocks, moves, strict=True):
+        change = (
+            f"{move.daily_pct:+}% on {move.as_of}, {move.weekly_pct:+}% over five sessions"
+            if move else "no price available"
+        )
+        lines += [f"{stock.name} ({stock.ticker}): {change}", *_latest(settings, stock.ticker, 2)]
+    return "\n".join(lines)
+
+
 async def show_help(settings: Settings, args: list[str]) -> str:
     return (
         "I send briefs and alerts, and understand these commands:\n"
         "/status - what I am doing\n"
         "/brief - send a brief now\n"
+        "/sectors - what your funds hold, with the latest news\n"
+        "/watchlist - the stocks you follow\n"
         "/watch <target> <days> <reason> - follow a topic, for example: "
         "/watch RBI policy 10 rate decision\n"
         "/pause - stop all jobs\n"
@@ -133,6 +174,7 @@ async def show_help(settings: Settings, args: list[str]) -> str:
 COMMANDS: dict[str, Reply] = {
     "start": show_help, "help": show_help,
     "status": status, "pause": pause, "resume": resume, "watch": watch, "brief": brief,
+    "sectors": show_sectors, "watchlist": show_watchlist,
 }
 
 
@@ -224,7 +266,9 @@ def _command(reply: Reply) -> Callable[[Update, ContextTypes.DEFAULT_TYPE], Awai
     async def handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         text = await reply(get_settings(), context.args or [])
         if text and update.effective_message:
-            await update.effective_message.reply_text(text[:4096])
+            await update.effective_message.reply_text(
+                text[:4096], link_preview_options=LinkPreviewOptions(is_disabled=True)
+            )
 
     return handler
 

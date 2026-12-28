@@ -25,6 +25,12 @@ SECTOR, COMPANY = "Sector: ", "Company: "  # prefixes of indirect news targets
 REFRESH_DAYS, STALE_DAYS = 7, 45
 _NOT_A_COMPANY = re.compile(r"\b(etf|fund|treps|repo|t-?bills?|government|goi|gsec)\b|%", re.I)
 
+# After a company's name, these mean a different company: SBI Life, L&T Finance, Cyient DLM.
+_SUBSIDIARY = (
+    r"(?!\s+(?:DLM|AMC|MF|Mutual Fund|Life|General|Cards?|Securities|Capital|Finance|Financial|"
+    r"Payments|Africa|Technology Services|Technologies|Foundation|Ventures|Infra|Power|Realty)\b)"
+)
+
 
 class Company(BaseModel):
     name: str
@@ -40,6 +46,7 @@ class Profile(BaseModel):
 class Exposure(BaseModel):
     sectors: dict[str, float]  # % of the portfolio, largest first
     companies: dict[str, dict[str, float]]  # company: {fund name: % of that fund}
+    symbols: dict[str, str]  # company: Yahoo symbol
     uncovered: list[str]  # funds and stocks without sector data
     stale: list[str]
 
@@ -111,6 +118,30 @@ def refresh_profiles(settings: Settings) -> None:
                 )
 
 
+def company_sector(settings: Settings, known: Exposure, company: str) -> str | None:
+    """The sector of a company inside a fund. Looked up once, then kept with the profiles."""
+    symbol = known.symbols.get(company)
+    if not symbol:
+        return None
+    with connect(settings) as db:
+        row = db.execute("SELECT profile FROM fund_profiles WHERE ticker = ?", (symbol,)).fetchone()
+    if row and row[0]:
+        profile = Profile(**json.loads(row[0]))
+    else:
+        stock = Holding(ticker=symbol, name=company, weight=0, asset_class="equity", kind="stock")
+        found = fetch_profile(settings, stock)
+        if not found:
+            return None
+        profile, now = found, store.now_utc().isoformat()
+        with connect(settings) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO fund_profiles VALUES (?, ?, ?, ?)",
+                (symbol, profile.model_dump_json(), now, now),
+            )
+    key = next(iter(profile.sectors))
+    return settings.sectors[key].name if key in settings.sectors else None
+
+
 def exposure(settings: Settings) -> Exposure:
     """Combine portfolio weights with what each fund holds."""
     with connect(settings) as db:
@@ -118,7 +149,7 @@ def exposure(settings: Settings) -> Exposure:
             "SELECT ticker, profile, fetched_at FROM fund_profiles WHERE profile IS NOT NULL"
         ).fetchall()
     profiles = {t: (Profile(**json.loads(p)), datetime.fromisoformat(at)) for t, p, at in rows}
-    result = Exposure(sectors={}, companies={}, uncovered=[], stale=[])
+    result = Exposure(sectors={}, companies={}, symbols={}, uncovered=[], stale=[])
     totals: dict[str, float] = {}
     names: dict[str, str] = {}  # one name per symbol, as funds may spell it differently
     for h in read_holdings(settings):
@@ -134,6 +165,7 @@ def exposure(settings: Settings) -> Exposure:
             totals[key] = totals.get(key, 0) + h.weight * share
         for c in profile.companies:
             name = names.setdefault(c.symbol, c.name)
+            result.symbols[name] = c.symbol
             result.companies.setdefault(name, {})[h.name] = round(100 * c.share, 1)
     result.sectors = {
         settings.sectors[k].name if k in settings.sectors else k: round(v, 1)
@@ -151,7 +183,8 @@ def _pattern(words: Iterable[str], exact: bool = False) -> re.Pattern[str]:
         re.escape(w) if exact or re.search(r"\b[A-Z]{2,}\b", w) else f"(?i:{re.escape(w)})"
         for w in words
     ]
-    return re.compile(rf"(?<![\w&])(?:{'|'.join(options)})(?![\w&])")
+    after = _SUBSIDIARY if exact else ""
+    return re.compile(rf"(?<![\w&])(?:{'|'.join(options)})(?![\w&]){after}")
 
 
 def patterns(settings: Settings, known: Exposure) -> dict[str, re.Pattern[str]]:
