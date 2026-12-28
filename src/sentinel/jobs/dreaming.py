@@ -16,6 +16,7 @@ from sentinel.ingest import read_holdings
 from sentinel.jobs.alert import Source, news_source, verify, write
 from sentinel.jobs.weekly import metrics
 from sentinel.memory import Event, add_events, write_memory
+from sentinel.sectors import is_indirect
 
 log = logging.getLogger(__name__)
 MIN_SIGNALS = 3
@@ -58,11 +59,13 @@ async def update_narratives(settings: Settings) -> str:
     path = settings.root / "memories" / file
     text = path.read_text() if path.exists() else ""
     sections = dict(re.findall(r"^## (.+?)\n(.*?)(?=^## |\Z)", text, re.M | re.S))
-    names = {h.ticker: h.name for h in read_holdings(settings)}
+    names = {w.ticker: w.name for w in store.watched_stocks(settings)}
+    names |= {h.ticker: h.name for h in read_holdings(settings)}
     events: dict[str, list[dict[str, str]]] = defaultdict(list)
     for story in store.recent_stories(settings, hours=24):
         for target in story["targets"].split("|"):
-            events[target].append(story)
+            if not is_indirect(target):  # narratives are part of every prompt, so keep them few
+                events[target].append(story)
     updated = 0
     for target, stories in events.items():
         name = names.get(target, target)
@@ -91,17 +94,19 @@ async def remember_events(settings: Settings) -> str:
     """Move scored stories into Cognee, a few at a time so that a crash loses little."""
     with connect(settings) as db:
         rows = db.execute(
-            "SELECT n.url, n.title, t.targets, t.event_type, COALESCE(n.published, t.ts) "
+            "SELECT n.url, n.title, t.targets, t.event_type, COALESCE(n.published, t.ts), t.score "
             "FROM triage t JOIN news n USING (url) WHERE t.score >= 1 AND t.remembered = 0 "
-            "ORDER BY t.score DESC LIMIT 30"
+            "ORDER BY t.score DESC"
         ).fetchall()
+    # Each event takes about 10 seconds, so minor sector and company news is not stored.
+    rows = [r for r in rows if r[5] > 1 or not all(map(is_indirect, r[2].split("|")))][:30]
     for start in range(0, len(rows), 5):
         check_stop(settings)
         batch = rows[start : start + 5]
         events = [
             Event(date=day[:10], ticker=targets.replace("|", ", "), source=url,
                   summary=f"{title} ({kind.replace('_', ' ')})")
-            for url, title, targets, kind, day in batch
+            for url, title, targets, kind, day, _ in batch
         ]
         await add_events(settings, events)
         with connect(settings) as db:

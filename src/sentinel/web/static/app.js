@@ -324,6 +324,22 @@ function allocation() {
       : h("p", { className: "muted small" }, "Set targets under Goals & bills to compare."));
 }
 
+function sectorExposure() {
+  const { sectors, uncovered, stale } = state.exposure;
+  const rows = Object.entries(sectors).map(([name, share]) => {
+    const fill = h("div", { className: "fill" });
+    fill.style.width = `${Math.min(share, 100)}%`;
+    return [name, h("div", { className: "track", title: `${name}: ${percent(share)}` }, fill), { num: percent(share) }];
+  });
+  return h("section", {}, h("h2", {}, "Sectors"),
+    table(["Sector", "Share of portfolio", { num: "Now" }], rows,
+      "No sector data yet. Choose Update prices under Funds & assets."),
+    rows.length > 0 && h("p", { className: "muted small" },
+      "Shares inside your funds and shares you own directly. Deposits, bonds, gold and cash are not in any sector."),
+    uncovered.length > 0 && h("p", { className: "small" }, `Not covered, no sector data: ${uncovered.join(", ")}.`),
+    stale.length > 0 && h("p", { className: "small" }, `Sector data over 45 days old: ${stale.join(", ")}.`));
+}
+
 function overview() {
   const valued = state.assets.filter((a) => a.worth !== null);
   const compared = valued.filter((a) => a.invested !== null);
@@ -343,6 +359,7 @@ function overview() {
         cost ? `${signed(gain, percent(100 * gain / cost))} of the amount invested` : "Needs a value and an amount invested")),
     missingNote(),
     allocation(),
+    sectorExposure(),
     h("div", { className: "columns" },
       h("section", {}, h("h2", {}, "Due in the next 35 days"),
         table(["Date", "Item"], state.upcoming, "Nothing is due.")),
@@ -408,7 +425,7 @@ function watchlistPage() {
       s.name, s.ticker, s.reason || "—", s.created,
       h("button", { onclick: () => editStock(s), "aria-label": `Edit ${s.name}` }, "Edit"),
     ]), "You are not watching any stocks yet.")),
-    h("p", { className: "muted small" }, "News and price checks for these stocks are not switched on yet."),
+    h("p", { className: "muted small" }, "Sentinel checks news and prices for these every 30 minutes. They follow the daily alert limit and quiet hours."),
   ];
 }
 

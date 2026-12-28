@@ -53,6 +53,7 @@ class Thresholds(BaseModel):
     max_unscheduled_alerts_per_day: int
     watch_max_days: int
     mute_days: int
+    sector_min_pct: float = 5
 
 
 class Governance(BaseModel):
@@ -79,6 +80,11 @@ class Prices(BaseModel):
     symbols: dict[str, str] = {}
 
 
+class Sector(BaseModel):
+    name: str
+    keywords: list[str]
+
+
 class Web(BaseModel):
     port: int = 8765  # the admin UI always listens on this Mac only
 
@@ -97,6 +103,8 @@ class Settings(BaseModel):
     news_sources: list[NewsSource]
     aliases: dict[str, list[str]] = {}
     themes: dict[str, list[str]] = {}
+    sectors: dict[str, Sector] = {}
+    company_names: dict[str, list[str]] = {}
     csv_columns: list[dict[str, str]] = []
     prices: Prices = Prices()
     web: Web = Web()

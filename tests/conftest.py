@@ -20,4 +20,5 @@ def settings(tmp_path, monkeypatch) -> Settings:
     (tmp_path / "memories/user/preferences.md").write_text("- Quiet hours: 22:00–07:00\n")
     (tmp_path / "memories/org/dealing_rules.md").write_text("rules\n")
     (tmp_path / "data/inbox").mkdir(parents=True)
+    monkeypatch.setattr("sentinel.sectors.fetch_profile", lambda *_: None)  # no network
     return load_settings(tmp_path)

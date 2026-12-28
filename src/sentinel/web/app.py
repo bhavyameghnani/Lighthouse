@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from sentinel import goals, portfolio, store, telegram_bot
+from sentinel import goals, portfolio, sectors, store, telegram_bot
 from sentinel.config import Settings
 from sentinel.ingest import ColumnMap, Export, Holding, UnfamiliarColumns, parse_export
 from sentinel.jobs import heartbeat
@@ -101,6 +101,7 @@ def _state(settings: Settings) -> dict[str, Any]:
         ],
         "weights": {h.ticker: h.weight for h in summary.holdings},
         "mode": summary.mode,
+        "exposure": sectors.exposure(settings).model_dump(exclude={"companies"}),
         "missing": summary.missing,
         "sips": [s.model_dump() for s in portfolio.sips(settings)],
         "watchlist": [w.model_dump() for w in store.watched_stocks(settings)],
@@ -176,6 +177,7 @@ def create_app(settings: Settings) -> FastAPI:
     @app.post("/api/refresh")
     def refresh() -> dict[str, Any]:
         failed = portfolio.refresh(settings)
+        sectors.refresh_profiles(settings)
         return _state(settings) | {"no_price": failed}
 
     @app.post("/api/sips")

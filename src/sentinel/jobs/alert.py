@@ -6,7 +6,7 @@ import re
 
 from pydantic import BaseModel
 
-from sentinel import portfolio, store
+from sentinel import portfolio, sectors, store
 from sentinel.agent import owner_context
 from sentinel.config import Settings
 from sentinel.governance import check_stop, connect, may_alert, redact
@@ -206,10 +206,13 @@ async def raise_alert(settings: Settings, event: Candidate) -> str:
 
     past = await search_events(settings, event.headline, top_k=3)
     sources = [*event.sources, holdings_source(settings), *_rules_source(settings)]
+    if relevance := sectors.describe(settings, event.targets):
+        sources.append(Source(id="relevance", text=relevance))
     sources += [Source(id=f"past{i}", text=text) for i, text in enumerate(past, start=1)]
     task = (
         f"Write an alert of 3 to 6 lines about: {event.headline}\n"
-        "Say what changed and which of the owner's holdings it touches. Mention past events only "
+        "Say what changed and which of the owner's holdings it touches, or that "
+        "it is only on the watchlist. Mention past events only "
         "if clearly related. If a dealing rule covers this, add one plain line saying so."
     )
     text = await compose(settings, "alert_writing", task, sources, event.headline)

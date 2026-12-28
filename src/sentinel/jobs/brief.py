@@ -43,6 +43,7 @@ async def run(settings: Settings) -> str:
     items = store.queued(settings)
     fixed = [x for x in items if x["kind"] in ALWAYS_SHOWN]
     news = [x for x in items if x["kind"] not in ALWAYS_SHOWN]
+    news.sort(key=lambda x: x["kind"] == "sector")  # news on holdings comes first
     sources = [
         Source(id=f"item{i}", text=f"{x['kind']}: {x['text']}", url=x["url"])
         for i, x in enumerate(news[:MAX_ITEMS], start=1)

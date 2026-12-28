@@ -44,6 +44,7 @@ thresholds:
   max_unscheduled_alerts_per_day: 3
   watch_max_days: 30
   mute_days: 7
+  sector_min_pct: 5       # follow news on sectors that make up at least this much
 
 governance:
   bedrock_monthly_budget_usd: 10    # also set an AWS Budget alarm
@@ -77,6 +78,16 @@ news_sources:
     url: "https://www.thehindubusinessline.com/markets/feeder/default.rss"
   - type: rss
     url: "https://www.rbi.org.in/pressreleases_rss.xml"
+  - type: rss
+    url: "https://economictimes.indiatimes.com/industry/rssfeeds/13352306.cms"
+  - type: rss
+    url: "https://economictimes.indiatimes.com/tech/rssfeeds/13357270.cms"
+  - type: rss
+    url: "https://economictimes.indiatimes.com/industry/transportation/rssfeeds/13353990.cms"
+  - type: rss
+    url: "https://www.livemint.com/rss/companies"
+  - type: rss
+    url: "https://www.livemint.com/rss/industry"
 
 # Extra names to look for in headlines, by ticker.
 # Put your own in config.local.yaml, which git ignores and which is merged over this file.
@@ -89,6 +100,57 @@ themes:
   Large caps and Nifty: ["Nifty", "Sensex"]
   Interest rates: ["repo rate", "RBI policy", "monetary policy", "rate cut", "rate hike"]
   Investment tax: ["capital gains tax", "LTCG", "STCG"]
+
+# Sector news, by Yahoo's sector names. Only sectors your funds hold enough of are followed.
+# Words in capitals match exactly: "IT stocks" is safe, but a bare "IT" would be too broad.
+sectors:
+  financial_services:
+    name: Financials
+    keywords: ["banks", "bank stocks", "banking stocks", "banking sector", "Bank Nifty", "Nifty Bank", "PSU bank", "NBFC", "NBFCs", "insurers", "credit growth", "deposit growth"]
+  technology:
+    name: Technology
+    keywords: ["IT stocks", "IT shares", "IT sector", "IT services", "IT companies", "IT firms", "Nifty IT", "software exporters", "tech stocks"]
+  healthcare:
+    name: Healthcare
+    keywords: ["pharma", "drugmaker", "drugmakers", "hospitals", "hospital chains", "healthcare sector", "healthcare stocks", "USFDA", "generic drugs"]
+  consumer_cyclical:
+    name: Consumer cyclicals
+    keywords: ["auto stocks", "Nifty Auto", "automakers", "carmakers", "auto sales", "car sales", "two-wheeler", "two-wheelers", "passenger vehicle", "passenger vehicles", "electric vehicles", "retailers"]
+  consumer_defensive:
+    name: Consumer staples
+    keywords: ["FMCG", "consumer goods", "consumer staples", "rural demand"]
+  industrials:
+    name: Industrials
+    keywords: ["capital goods", "defence stocks", "infra stocks", "infrastructure stocks", "railway stocks", "airlines", "shipbuilders", "logistics sector"]
+  basic_materials:
+    name: Materials
+    keywords: ["metal stocks", "Nifty Metal", "steelmakers", "steel prices", "cement makers", "cement prices", "chemical stocks", "aluminium prices", "copper prices"]
+  energy:
+    name: Energy
+    keywords: ["crude oil", "oil prices", "oil marketing companies", "OMCs", "OPEC", "refiners", "natural gas", "refining margins"]
+  utilities:
+    name: Utilities
+    keywords: ["power stocks", "power sector", "power demand", "electricity demand", "discoms", "renewable energy"]
+  realestate:
+    name: Real estate
+    keywords: ["real estate", "realty", "Nifty Realty", "housing sales", "home sales", "property developers"]
+  communication_services:
+    name: Telecom and media
+    keywords: ["telecom", "telcos", "tariff hike", "spectrum auction", "TRAI", "media stocks"]
+
+# Short names the press uses for large companies, by the name Yahoo gives them.
+company_names:
+  Bharat Heavy Electricals: ["BHEL"]
+  Bharti Airtel: ["Airtel"]
+  HCL Technologies: ["HCLTech", "HCL Tech"]
+  Hindustan Unilever: ["HUL"]
+  Larsen & Toubro: ["L&T"]
+  Mahindra & Mahindra: ["M&M"]
+  Maruti Suzuki India: ["Maruti Suzuki", "Maruti"]
+  Power Grid Corp Of India: ["Power Grid", "PowerGrid"]
+  Reliance Industries: ["RIL"]
+  State Bank of India: ["SBI"]
+  Tata Consultancy Services: ["TCS"]
 
 # Column names you have confirmed for broker exports Sentinel does not recognise, e.g.
 #   - {ticker: "Share", quantity: "Held", price: "Rate Today"}
