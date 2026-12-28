@@ -297,7 +297,7 @@ function allocation() {
   for (const a of state.assets) {
     actual[a.asset_class] = (actual[a.asset_class] ?? 0) + (state.weights[a.ticker] ?? 0);
   }
-  const targets = Object.fromEntries(state.targets.map(([bucket, share, tolerance]) => {
+  const targets = Object.fromEntries(state.targets.filter(([, share]) => share).map(([bucket, share, tolerance]) => {
     const key = bucket.toLowerCase();
     return [key === "equities" ? "equity" : key,
       { share: Number.parseFloat(share), tolerance: Number.parseFloat(tolerance.replace("±", "")) }];
@@ -320,7 +320,7 @@ function allocation() {
   return h("section", {}, h("h2", {}, "Allocation"),
     table(["Asset class", "Share of portfolio", { num: "Now" }, { num: "Target" }, { num: "Gap" }, ""],
       rows, "Add your assets to see how they are spread."),
-    state.targets.length ? h("p", { className: "muted small" }, "The vertical line marks your target.")
+    Object.keys(targets).length ? h("p", { className: "muted small" }, "The vertical line marks your target.")
       : h("p", { className: "muted small" }, "Set targets under Goals & bills to compare."));
 }
 

@@ -60,8 +60,9 @@ def _check(key: str, row: list[str]) -> list[str]:
     if mentions_amount(" ".join(row)):
         raise ValueError(f"{name}: leave amounts out; this table is shared with the cloud model")
     if key == "targets":
-        share, tolerance = _number(name, second), _number(name, third or "5")
-        return [name, f"{share:g}", f"±{tolerance:g}"]
+        tolerance = _number(name, third or "5")
+        share = f"{_number(name, second):g}" if second else ""  # not decided yet
+        return [name, share, f"±{tolerance:g}"]
     if key == "bills":
         try:
             due = date.fromisoformat(second).isoformat()

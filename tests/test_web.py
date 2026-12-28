@@ -4,7 +4,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from sentinel import goals, portfolio, prices, store
-from sentinel.jobs import heartbeat, monthly
+from sentinel.config import ROOT
+from sentinel.jobs import heartbeat, monthly, weekly
 from sentinel.portfolio import Asset, Sip
 from sentinel.web.app import create_app
 
@@ -124,6 +125,18 @@ def test_tables_are_edited_in_place(client, settings):
     text = path.read_text()
     assert "- rates" in text and "Reviewed yearly." in text and "Car insurance" in text
     assert goals.read_table(settings, "goals") == [["House", "2030", "mostly debt"]]
+
+
+def test_a_target_can_be_left_blank(client, settings):
+    """The starter file lists Equities, Fixed income and Cash without percentages."""
+    template = (ROOT / "templates/memories/user/goals.md").read_text()
+    (settings.root / "memories/user/goals.md").write_text(template)
+    rows = client.get("/api/state").json()["targets"]
+    assert [r[0] for r in rows] == ["Equities", "Fixed income", "Cash"]
+    rows[0][1] = "75"
+    state = client.post("/api/tables/targets", json={"rows": rows}).json()
+    assert state["targets"] == [["Equities", "75", "±5"], ["Fixed income", "", "±5"], ["Cash", "", "±3"]]
+    assert "against a target of 75%" in weekly.drift(settings) and "Cash:" not in weekly.drift(settings)
 
 
 @pytest.mark.parametrize(("table", "row"), [
