@@ -3,15 +3,16 @@
 **A persistent personal-finance agent that runs on your own Mac and stays quiet until something
 matters.** Its Telegram bot is called **Sentinel**.
 
-Lighthouse watches market news and prices against your holdings, sends a short morning brief and
-the occasional alert, and learns from your 👍 and 👎. It is read-only: it **never** trades, pays,
+Lighthouse watches market news and prices against your holdings, the sectors and companies inside
+your funds, and a stock watchlist. It sends a short morning brief and the occasional alert, and
+learns from your 👍 and 👎. You manage your data in a small admin UI that only your Mac can open. It is read-only: it **never** trades, pays,
 transfers money, or logs in to a bank or broker, and it does not give investment advice.
 
 > **Status:** the agent, jobs and Telegram bot work and are being tested in shadow mode, where
 > alerts are logged but not sent. Starting automatically at boot (launchd) is not built yet.
 
 [Architecture](#architecture) · [Relation to the paper](#relation-to-building-persistent-agents) ·
-[Setup](#setup) · [Commands](#commands) · [Privacy](#privacy) · [Known limits](#known-limits)
+[Setup](#setup) · [Admin UI](#admin-ui) · [Commands](#commands) · [Privacy](#privacy) · [Known limits](#known-limits)
 
 ## Architecture
 
@@ -20,9 +21,11 @@ transfers money, or logs in to a bank or broker, and it does not give investment
 Yellow marks where rules are enforced in code; blue marks services outside your Mac. Dreaming and
 the terminal agent also use Claude Haiku.
 
-1. **Collect.** Headlines are de-duplicated and matched to your holdings, watches and themes.
+1. **Collect.** Headlines are de-duplicated and matched to your holdings, watchlist, watches and
+   themes, and to the larger sectors and top companies inside your funds.
 2. **Triage.** A small local model labels each match, and fixed rules turn the label into a score
-   from 0 to 3. Price moves are checked against thresholds without a model.
+   from 0 to 3. News that only concerns a sector or a company inside a fund scores at most 1, unless
+   a whole sector moves sharply or a tax or rule changes. Price moves are checked without a model.
 3. **Limit.** Items scoring 2 or 3 become alerts if the daily cap and quiet hours allow it. Only
    critical items (3) bypass those two limits. Everything else worth knowing waits for the brief.
 4. **Write and verify.** One Haiku call writes; separate calls check every claim. Code then confirms
@@ -67,8 +70,9 @@ that does the routine sorting and a cloud model that is called only when there i
 | Cloud model | Claude Haiku 5.5 on Amazon Bedrock for writing, verifying and dreaming |
 | Event memory | Cognee with embedded SQLite, LanceDB and Ladybug, and `nomic-embed-text` embeddings |
 | Rules and preferences | Markdown files in `memories/`, which you can edit |
-| Prices | `yfinance` (unofficial Yahoo Finance data) |
+| Prices and fund contents | `yfinance` (unofficial Yahoo Finance data) |
 | Channel | Telegram bot that answers only its owner |
+| Admin UI | FastAPI and plain HTML, CSS and JavaScript, on 127.0.0.1 only |
 | Scheduling | APScheduler |
 | Tracing | LangSmith, optional, with inputs and outputs hidden |
 
@@ -82,9 +86,9 @@ Times are set in `config.yaml` and use its timezone.
 |---|---|---|
 | Every 15 min | `news`: collect headlines | none |
 | Every 30 min | `heartbeat`: triage news, prices, watches and deadlines | local; Haiku for alerts |
-| 08:30, Mon–Fri | `brief`: morning brief | Haiku |
+| 08:30, Mon–Fri | `brief`: morning brief with a sector section | Haiku |
 | 10:00, Sunday | `weekly`: allocation drift, watches and metrics | Haiku |
-| 10:00, 1st of the month | `monthly`: bills and renewals | none |
+| 10:00, 1st of the month | `monthly`: bills, renewals and SIPs | none |
 | 02:00, daily | `dreaming`: learn from feedback, update and prune memory | Haiku and local |
 
 ## Setup
@@ -117,22 +121,34 @@ Telegram bot from [@BotFather](https://t.me/BotFather).
    ```
 5. Run `cp -R templates/memories memories`, then fill in `user/goals.md`, `user/preferences.md` and
    `org/dealing_rules.md`. Leave out balances and account numbers.
-6. Put a CSV export of your holdings in `data/inbox/` and run `uv run sentinel ingest`. It needs a
-   symbol or name, and a market value or a quantity and price. Values can be percentages.
+6. Run `uv run sentinel web`, open http://127.0.0.1:8765 and add your assets, or import a CSV export.
+   It needs a symbol or name, and a market value or a quantity and price. Values can be percentages.
 7. Check the setup with `uv run python ops/check_phase1.py`, then start it with `uv run sentinel`.
+
+## Admin UI
+
+`uv run sentinel web` serves five pages: overview, funds and assets, SIPs, watchlist, and goals and
+bills. It is separate from the bot, so either can run without the other.
+
+- **Percentages first, then amounts.** Until every asset has a value, the percentages you entered are
+  used. After that, weights come from amounts, and assets held in units are revalued before each brief.
+- **SIPs are reminders only.** They do not add units; update those yourself or import a new export.
+- **There is no login.** The server listens on this Mac only, accepts only local host names, and
+  takes changes only from its own pages. Anyone logged in to this Mac can open it while it runs.
 
 ## Commands
 
 | Terminal | What it does |
 |---|---|
 | `uv run sentinel` | Start the bot and scheduler; Ctrl-C stops them |
+| `uv run sentinel web` | Start the admin UI |
 | `uv run sentinel run <job>` | Run one job from the schedule now |
-| `uv run sentinel ingest` | Rebuild `data/holdings.csv` from the inbox |
+| `uv run sentinel ingest` | Import the CSV files in `data/inbox/` without the admin UI |
 | `uv run sentinel ask "<question>"` | One agent turn; its answer is not run through the verifier |
 | `uv run sentinel resume` | Finish an agent turn that was interrupted |
 | `uv run sentinel status` | Show the same text as `/status` |
 
-In Telegram: `/status`, `/brief`, `/watch <target> <days> <reason>`, `/pause`, `/resume`, `/help`.
+In Telegram: `/status`, `/brief`, `/sectors`, `/watchlist`, `/watch <target> <days> <reason>`, `/pause`, `/resume`, `/help`.
 Alerts carry four buttons: 👍 useful, 👎 noise, 🔕 mute for 7 days, ❓ explain.
 
 Set `shadow_mode: false` in `config.yaml` to start sending alerts.
@@ -141,9 +157,10 @@ Set `shadow_mode: false` in `config.yaml` to start sending alerts.
 
 | Data | Where it goes |
 |---|---|
-| Raw CSV exports | Stay on the Mac. For unfamiliar layouts, the local model sees only the column names |
-| Symbols, names, weights, headlines, and the files in `memories/` | Amazon Bedrock |
-| Ticker symbols | Yahoo Finance |
+| Units, amounts, values and SIP amounts | Stay on the Mac, in `data/portfolio.db` |
+| Raw CSV exports | Stay on the Mac; files imported in the admin UI are not kept. For unfamiliar layouts, the local model sees only the column names |
+| Symbols, names, weights, sector shares, your watchlist, headlines, and the files in `memories/` | Amazon Bedrock |
+| Symbols of your assets, watchlist stocks and companies inside your funds | Yahoo Finance |
 | Briefs and alerts | Telegram |
 | Timings, model names and token counts | LangSmith, if a key is set |
 
@@ -177,7 +194,11 @@ Approved threshold changes are written to `config.yaml`, which is tracked.
 │   ├── tools.py         the six tools
 │   ├── governance.py    limits enforced in code
 │   ├── memory.py        Cognee and Markdown memory
-│   ├── store.py         queue, triage, watches, mutes and feedback in SQLite
+│   ├── portfolio.py     assets, amounts and SIPs in a private database
+│   ├── sectors.py       what the funds hold, and news that concerns it
+│   ├── goals.py         edits the tables in goals.md
+│   ├── web/             admin UI
+│   ├── store.py         queue, triage, watchlist, mutes and feedback in SQLite
 │   ├── ingest.py  news.py  prices.py
 │   └── models.py  config.py  telegram_bot.py
 ├── ops/                 live checks that use real models
@@ -197,8 +218,10 @@ uv run python ops/check_jobs.py      # every job with real models, in a temporar
 - Triage uses a small local model and sees only headlines and feed summaries, so it can miss or
   misjudge events.
 - Events you heard about elsewhere first are not measured.
+- Yahoo lists only 8 to 10 companies per fund, so news on smaller positions is not recognised.
+- Fund prices can be a few days old, especially around holidays.
 - Storing events in Cognee takes about 10 seconds each, so it happens overnight.
-- Two CSV exports with identical columns count as versions of one report; only the newest is used.
+- In `data/inbox/`, two CSV exports with identical columns count as versions of one report; only the newest is used.
 - Jobs do not run while the Mac is asleep.
 
 This is a personal project, not financial advice.

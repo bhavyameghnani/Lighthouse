@@ -23,7 +23,7 @@
   <g text-anchor="middle">
     <rect x="30" y="76" width="165" height="54" rx="9" class="box"/><text x="112" y="99" class="h">News feeds</text><text x="112" y="118" class="s">RSS</text>
     <rect x="30" y="142" width="165" height="54" rx="9" class="box"/><text x="112" y="165" class="h">Prices</text><text x="112" y="184" class="s">Yahoo Finance</text>
-    <rect x="30" y="208" width="165" height="54" rx="9" class="box"/><text x="112" y="231" class="h">Holdings</text><text x="112" y="250" class="s">CSV export</text>
+    <rect x="30" y="208" width="165" height="54" rx="9" class="box"/><text x="112" y="231" class="h">Holdings</text><text x="112" y="250" class="s">admin UI, CSV</text>
 
     <rect x="275" y="130" width="165" height="78" rx="9" class="box"/><text x="357" y="163" class="h">Collect</text><text x="357" y="185" class="s">match, de-duplicate</text>
     <rect x="495" y="130" width="165" height="78" rx="9" class="box"/><text x="577" y="163" class="h">Triage</text><text x="577" y="185" class="s">local qwen3:8b</text>

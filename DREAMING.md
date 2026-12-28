@@ -31,8 +31,8 @@ This is where Sentinel gets better over time.
 ### 4. Prune
 - Remove narrative lines older than 90 days that later events contradict.
 - Expire 🔕 mutes past 7 days.
-- Drop watchlist items with no events and no owner interest in 60 days
-  (note them in `lessons.md` first).
+- Drop `watchlist.md` items (not the owner's stock watchlist) with no events
+  and no owner interest in 60 days (note them in `lessons.md` first).
 
 ### 5. Lessons → `memories/agent/lessons.md`
 - What went wrong today (missed event, false alarm, verifier rejection)
