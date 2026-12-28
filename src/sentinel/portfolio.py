@@ -16,7 +16,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from sentinel.config import Settings
-from sentinel.governance import mentions_amount, redact
+from sentinel.governance import shareable
 from sentinel.ingest import Holding, Kind, Position, read_holdings, write_holdings
 from sentinel.store import today
 
@@ -54,10 +54,7 @@ class Asset(BaseModel):
     @classmethod
     def safe_to_share(cls, text: str) -> str:
         """These fields reach the cloud model through holdings.csv."""
-        text = " ".join(redact(text).split())
-        if mentions_amount(text):
-            raise ValueError("leave amounts out of names; use the value field")
-        return text
+        return shareable(text)
 
     def worth(self) -> float | None:
         """Units at the latest price, otherwise the value the owner entered."""
@@ -84,6 +81,10 @@ class Summary(BaseModel):
 
 def _path(settings: Settings) -> Path:
     return settings.root / "data" / "portfolio.db"
+
+
+def exists(settings: Settings) -> bool:
+    return _path(settings).exists()
 
 
 @contextmanager
@@ -155,6 +156,7 @@ def save_asset(settings: Settings, asset: Asset) -> Summary:
         old = next((a for a in _all(db) if a.ticker == asset.ticker), None)
         same = old is not None and old.symbol == asset.symbol
         kept = {"price": old.price, "price_date": old.price_date} if old and same else {}
+        kept |= {"source": old.source} if old else {}
         blank = {"price": None, "price_date": None}
         dated = {} if asset.value is None or asset.value_date else {"value_date": today(settings)}
         _put(db, asset.model_copy(update=blank | kept | dated))
@@ -169,7 +171,7 @@ def delete_asset(settings: Settings, ticker: str) -> Summary:
 
 
 def sips(settings: Settings) -> list[Sip]:
-    if not _path(settings).exists():
+    if not exists(settings):
         return []
     with _open(settings) as db:
         return [Sip(**dict(r)) for r in db.execute("SELECT * FROM sips ORDER BY day, id")]
@@ -199,7 +201,7 @@ def delete_sip(settings: Settings, sip_id: int) -> None:
 def symbols(settings: Settings) -> dict[str, str]:
     """Yahoo symbols by ticker: those in the database win over config.local.yaml."""
     known = dict(settings.prices.symbols)
-    if _path(settings).exists():
+    if exists(settings):
         known |= {a.ticker: a.symbol for a in assets(settings) if a.symbol}
     return known
 
@@ -207,12 +209,27 @@ def symbols(settings: Settings) -> dict[str, str]:
 def aliases(settings: Settings) -> dict[str, list[str]]:
     """Extra names by ticker: those in the database win over config.local.yaml."""
     known = dict(settings.aliases)
-    if _path(settings).exists():
+    if exists(settings):
         known |= {a.ticker: a.aliases for a in assets(settings) if a.aliases}
     return known
 
 
 # --- import -----------------------------------------------------------------
+
+
+def _name_key(name: str) -> frozenset[str]:
+    """The words that tell funds apart, so 'X Mid Cap Fund - Direct Growth' equals 'X Mid Cap'."""
+    common = {"fund", "direct", "plan", "growth", "option", "the", "ltd", "limited"}
+    return frozenset(re.findall(r"\w+", name.lower())) - common
+
+
+def find_owned(owned: list[Asset], position: Position) -> str | None:
+    """The asset a row belongs to: the same code, or else the same name if only one has it."""
+    if any(a.ticker == position.ticker for a in owned):
+        return position.ticker
+    key = _name_key(position.name)
+    same = [a.ticker for a in owned if key and _name_key(a.name) == key]
+    return same[0] if len(same) == 1 else None
 
 
 def combine(positions: list[Position]) -> list[Position]:
@@ -303,15 +320,15 @@ def publish(settings: Settings) -> Summary:
     return Summary(mode=mode, missing=missing, holdings=holdings)
 
 
-def refresh(settings: Settings) -> list[str]:
+def refresh(settings: Settings, only: str | None = None) -> list[str]:
     """Update prices of assets held in units, then the weights. Returns tickers without a price."""
     from sentinel.prices import latest_price  # imported here: prices.py looks up symbols above
 
-    if not _path(settings).exists():
+    if not exists(settings):
         return []
     failed = []
     for asset in assets(settings):
-        if asset.units is None or not Holding.is_market(asset.kind):
+        if only not in (None, asset.ticker) or asset.units is None or not Holding.is_market(asset.kind):
             continue
         found = latest_price(settings, asset.ticker)
         if found is None:

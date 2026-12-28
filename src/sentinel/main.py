@@ -2,6 +2,7 @@
 
 sentinel                    start the bot and the scheduler
 sentinel run <job>          run one job now: news, heartbeat, brief, weekly, monthly, dreaming
+sentinel web                open the admin UI on this Mac
 sentinel ingest             rebuild holdings.csv from data/inbox/
 sentinel ask "<question>"   one agent turn in the terminal
 sentinel resume             finish an agent turn that was interrupted
@@ -94,6 +95,11 @@ def main() -> None:
     args = sys.argv[1:]
     if not args:
         asyncio.run(serve())
+        return
+    if args == ["web"]:
+        from sentinel.web.app import serve as serve_web
+
+        serve_web(get_settings())
         return
     result = asyncio.run(command(args))
     print(result)

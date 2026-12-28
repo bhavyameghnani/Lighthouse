@@ -300,6 +300,19 @@ def admin_items(settings: Settings, within_days: int) -> list[tuple[str, date]]:
     return sorted(found, key=lambda x: x[1])
 
 
+def sip_items(settings: Settings, within_days: int) -> list[tuple[str, date]]:
+    """SIP debits that fall due soon, one entry per day. Amounts are left out on purpose."""
+    today = date.fromisoformat(store.today(settings))
+    names = {a.ticker: a.name for a in portfolio.assets(settings)} if portfolio.exists(settings) else {}
+    by_day: dict[date, list[str]] = {}
+    for sip in portfolio.sips(settings):
+        # January has 31 days, so any day of the month is a valid starting date there.
+        due = next_due(f"{today.year - 1}-01-{sip.day:02}", "monthly", today)
+        if sip.active and due and (due - today).days <= within_days:
+            by_day.setdefault(due, []).append(names[sip.ticker])
+    return [(f"SIP: {', '.join(n)}", day) for day, n in sorted(by_day.items())]
+
+
 async def run(settings: Settings) -> str:
     check_stop(settings)
     counts = dict.fromkeys(("seen", "scored", "escalated", "queued", "prices_missing"), 0)
@@ -314,5 +327,9 @@ async def run(settings: Settings) -> str:
         key = f"admin-{item}-{due}{'-urgent' if urgent else ''}"
         text = f"{item} is due on {due}."
         counts["queued"] += store.enqueue(settings, key, "admin", 2 if urgent else 1, text)
+    for item, due in sip_items(settings, within_days=3):  # 3 days, so Friday covers Monday
+        counts["queued"] += store.enqueue(
+            settings, f"sip-{due}", "admin", 1, f"{item} is due on {due}."
+        )
     summary = ", ".join(f"{k} {v}" for k, v in counts.items())
     return summary if counts["escalated"] else f"HEARTBEAT_OK ({summary})"

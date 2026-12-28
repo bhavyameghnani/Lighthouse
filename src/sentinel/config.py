@@ -79,6 +79,10 @@ class Prices(BaseModel):
     symbols: dict[str, str] = {}
 
 
+class Web(BaseModel):
+    port: int = 8765  # the admin UI always listens on this Mac only
+
+
 class Schedules(BaseModel, extra="allow"):
     timezone: str
 
@@ -95,6 +99,7 @@ class Settings(BaseModel):
     themes: dict[str, list[str]] = {}
     csv_columns: list[dict[str, str]] = []
     prices: Prices = Prices()
+    web: Web = Web()
     root: Path = ROOT
 
     @property

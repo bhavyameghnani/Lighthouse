@@ -4,6 +4,7 @@ Amounts go only to portfolio.py's private database. holdings.csv holds weights.
 """
 
 import csv
+import logging
 import re
 from typing import Literal
 
@@ -13,6 +14,7 @@ from sentinel.config import Settings
 from sentinel.governance import check_stop, redact
 from sentinel.models import get_llm
 
+log = logging.getLogger(__name__)
 FIELDS = ("ticker", "name", "weight", "asset_class", "kind")
 Kind = Literal["fund", "stock", "bond", "fd", "ppf", "epf", "gold", "cash", "other"]
 
@@ -36,7 +38,15 @@ class IngestError(ValueError):
     """The export could not be read safely."""
 
 
-class ColumnMap(BaseModel):
+class UnfamiliarColumns(IngestError):
+    """The owner has to say which column is which."""
+
+    def __init__(self, message: str, headers: list[str], guess: dict[str, str]) -> None:
+        super().__init__(message)
+        self.headers, self.guess = headers, guess
+
+
+class ColumnGuess(BaseModel):
     """Header text for each field; null when the export has no such column."""
 
     ticker: str | None = None
@@ -46,7 +56,10 @@ class ColumnMap(BaseModel):
     price: str | None = None
     asset_class: str | None = None
     currency: str | None = None
-    invested: str | None = None
+
+
+class ColumnMap(ColumnGuess):
+    invested: str | None = None  # not guessed: asking for it made the local model less accurate
 
     def usable(self) -> bool:
         has_value = self.value or (self.quantity and self.price)
@@ -100,7 +113,7 @@ def map_columns(headers: list[str]) -> ColumnMap:
 def map_columns_with_llm(settings: Settings, headers: list[str]) -> ColumnMap:
     """Suggest a mapping for unfamiliar exports. Sends only the headers, only to the local model."""
     llm = get_llm(settings, "raw_statement_parsing").with_structured_output(
-        ColumnMap, method="json_schema"
+        ColumnGuess, method="json_schema"
     )
     guess = llm.invoke(
         "Match the column headers of a broker's holdings export to these fields:\n"
@@ -111,11 +124,10 @@ def map_columns_with_llm(settings: Settings, headers: list[str]) -> ColumnMap:
         "- price: price of one unit today (never the purchase or average price)\n"
         "- asset_class: kind of security, such as equity or bond\n"
         "- currency: currency code\n"
-        "- invested: total amount paid for the position\n"
         "Copy headers exactly. Use each header at most once. Use null when no header fits.\n"
         f"Headers: {headers}"
     )
-    assert isinstance(guess, ColumnMap)
+    assert isinstance(guess, ColumnGuess)
     return ColumnMap(**{k: v for k, v in guess.model_dump().items() if v in headers})
 
 
@@ -147,10 +159,16 @@ def _read_table(
             raise IngestError(f"{name}: no header row found")
         i, row = headers[0]
         # The local model sometimes confuses price with value, so its guess is never applied.
-        guess = map_columns_with_llm(settings, row).model_dump(exclude_none=True)
-        raise IngestError(
+        try:
+            guess = map_columns_with_llm(settings, row).model_dump(exclude_none=True)
+        except Exception as error:  # Ollama may be off; the owner can still choose the columns
+            log.warning("no column guess (%s)", type(error).__name__)
+            guess = {}
+        raise UnfamiliarColumns(
             f"{name}: unfamiliar columns {row}. Check this guess, correct it, and add it "
-            f"to csv_columns in config.yaml: {guess}"
+            f"to csv_columns in config.yaml: {guess}",
+            row,
+            guess,
         )
     records = [dict(zip(row, cells, strict=False)) for cells in rows[i + 1 :] if any(cells)]
     return row, records, columns

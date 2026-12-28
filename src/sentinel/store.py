@@ -1,13 +1,16 @@
 """Small helpers over the tables in sentinel.db, shared by the jobs and the bot."""
 
 import hashlib
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from pydantic import BaseModel, Field, field_validator
+
 from sentinel.config import Settings
-from sentinel.governance import check_memory_write, connect, redact
+from sentinel.governance import check_memory_write, connect, redact, shareable
 from sentinel.news import NewsItem
 
 
@@ -174,6 +177,50 @@ def watchlist_topics(settings: Settings) -> list[str]:
             if not is_header and not (cells[3] and cells[3] < today(settings)):
                 topics.append(cells[0])
     return topics
+
+
+# --- stock watchlist --------------------------------------------------------
+
+
+class WatchedStock(BaseModel):
+    """A stock the owner follows but need not hold. Unlike a watch, it has no end date."""
+
+    ticker: str = Field(min_length=1, max_length=30, pattern=r"^[A-Z0-9.^=&-]+$")
+    name: str = Field(min_length=3, max_length=120)
+    aliases: list[str] = []
+    reason: str = Field(default="", max_length=200)
+    created: str = ""
+
+    @field_validator("name", "reason")
+    @classmethod
+    def safe_to_share(cls, text: str) -> str:
+        return shareable(text)
+
+
+def watched_stocks(settings: Settings) -> list[WatchedStock]:
+    with connect(settings) as db:
+        rows = db.execute(
+            "SELECT ticker, name, aliases, reason, created FROM stock_watch ORDER BY name"
+        ).fetchall()
+    fields = ("ticker", "name", "aliases", "reason", "created")
+    return [
+        WatchedStock(**(dict(zip(fields, r, strict=True)) | {"aliases": json.loads(r[2])}))
+        for r in rows
+    ]
+
+
+def save_watched_stock(settings: Settings, stock: WatchedStock) -> None:
+    with connect(settings) as db:
+        db.execute(
+            "INSERT INTO stock_watch VALUES (?, ?, ?, ?, ?) ON CONFLICT(ticker) DO UPDATE SET "
+            "name = excluded.name, aliases = excluded.aliases, reason = excluded.reason",
+            (stock.ticker, stock.name, json.dumps(stock.aliases), stock.reason, today(settings)),
+        )
+
+
+def delete_watched_stock(settings: Settings, ticker: str) -> None:
+    with connect(settings) as db:
+        db.execute("DELETE FROM stock_watch WHERE ticker = ?", (ticker,))
 
 
 # --- feedback ---------------------------------------------------------------

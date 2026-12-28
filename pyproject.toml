@@ -8,6 +8,7 @@ dependencies = [
     "apscheduler>=3.11.4",
     "cognee>=1.6.19",
     "deepagents>=0.7.56",
+    "fastapi>=0.168.5",
     "feedparser>=6.0.14",
     "httpx>=0.28.1",
     "langchain-aws>=1.10.4",
@@ -18,6 +19,7 @@ dependencies = [
     "python-dotenv>=1.2.5",
     "python-telegram-bot>=22.8",
     "pyyaml>=6.0.5",
+    "uvicorn>=0.58.0",
     "yfinance>=1.9.0",
 ]
 

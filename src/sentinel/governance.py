@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS queue(
 CREATE TABLE IF NOT EXISTS deliveries(alert_id TEXT PRIMARY KEY, ts TEXT, status TEXT);
 CREATE TABLE IF NOT EXISTS watches(
     target TEXT PRIMARY KEY, reason TEXT, created TEXT, until TEXT);
+CREATE TABLE IF NOT EXISTS stock_watch(
+    ticker TEXT PRIMARY KEY, name TEXT, aliases TEXT, reason TEXT, created TEXT);
 CREATE TABLE IF NOT EXISTS mutes(target TEXT PRIMARY KEY, until TEXT);
 CREATE TABLE IF NOT EXISTS proposals(
     id INTEGER PRIMARY KEY, ts TEXT, name TEXT, value REAL, reason TEXT, status TEXT);
@@ -181,6 +183,14 @@ _AMOUNT = re.compile(
 def mentions_amount(text: str) -> bool:
     """True for text such as '₹5,000', 'Rs. 500' or '5 lakh', which must stay out of prompts."""
     return bool(_AMOUNT.search(text))
+
+
+def shareable(text: str) -> str:
+    """Tidy text that will reach the cloud model or Telegram; refuse amounts of money."""
+    text = " ".join(redact(text).split())
+    if mentions_amount(text):
+        raise ValueError("leave amounts out of this field; it is shared with the cloud model")
+    return text
 
 
 _URL = re.compile(r"https?://\S+")
