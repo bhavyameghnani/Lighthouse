@@ -26,9 +26,9 @@ def test_ingest_writes_only_weights(settings):
     put(settings, "a.csv", EXPORT)
     holdings, _ = ing.ingest(settings)
     assert (settings.root / "data/holdings.csv").read_text().splitlines() == [
-        "ticker,name,weight,asset_class",
-        "INFY,Infosys Ltd,75.0,equity",
-        "GOLDBEES,Sample Gold ETF,25.0,gold",
+        "ticker,name,weight,asset_class,kind",
+        "INFY,Infosys Ltd,75.0,equity,stock",
+        "GOLDBEES,Sample Gold ETF,25.0,gold,fund",
     ]
     assert ing.read_holdings(settings) == holdings
 

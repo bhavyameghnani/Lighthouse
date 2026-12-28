@@ -6,7 +6,7 @@ import re
 
 from pydantic import BaseModel
 
-from sentinel import store
+from sentinel import portfolio, store
 from sentinel.agent import owner_context
 from sentinel.config import Settings
 from sentinel.governance import check_stop, connect, may_alert, redact
@@ -259,7 +259,7 @@ async def alert_from_urls(settings: Settings, topic: str, urls: list[str]) -> st
         raise ValueError("none of source_urls are collected headlines; use fetch_news first")
     fields = ("url", "title", "summary", "source", "published")
     items = [NewsItem(**dict(zip(fields, row, strict=True))) for row in rows]
-    patterns = holding_patterns(read_holdings(settings), settings.aliases)
+    patterns = holding_patterns(read_holdings(settings), portfolio.aliases(settings))
     targets = list(dict.fromkeys(t for _, found in match(items, patterns) for t in found))
     event = Candidate(
         key=items[0].url,

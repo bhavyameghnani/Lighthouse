@@ -128,6 +128,7 @@ def holding_patterns(
             [short_name(h.name), *aliases.get(h.ticker, [])],
         )
         for h in holdings
+        if h.is_market(h.kind)  # "PPF" or "Cash" would match unrelated headlines
     }
 
 

@@ -6,6 +6,7 @@ Uses the real inbox if it has a CSV; otherwise an invented portfolio in a tempor
 import tempfile
 from pathlib import Path
 
+from sentinel import portfolio
 from sentinel.config import get_settings
 from sentinel.governance import redact
 from sentinel.ingest import ingest
@@ -36,7 +37,7 @@ with tempfile.TemporaryDirectory() as folder:
     items = poll(settings)
     matched = match(
         items,
-        holding_patterns(holdings, settings.aliases) | topic_patterns(settings.themes),
+        holding_patterns(holdings, portfolio.aliases(settings)) | topic_patterns(settings.themes),
     )
     print(f"new items: {len(items)}, matched: {len(matched)}, second poll: {len(poll(settings))}")
     for item, tickers in matched[:8]:

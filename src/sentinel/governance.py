@@ -173,6 +173,16 @@ def check_memory_write(settings: Settings, relative: str) -> Path:
     return target
 
 
+_AMOUNT = re.compile(
+    r"[₹$€£]|\b(?:rs\.?|inr)\s*\d|\d\s*(?:lakhs?|lacs?|crores?|cr)\b", re.IGNORECASE
+)
+
+
+def mentions_amount(text: str) -> bool:
+    """True for text such as '₹5,000', 'Rs. 500' or '5 lakh', which must stay out of prompts."""
+    return bool(_AMOUNT.search(text))
+
+
 _URL = re.compile(r"https?://\S+")
 _IDENTIFIERS = re.compile(
     r"\b[A-Z]{5}\d{4}[A-Z]\b"  # Indian PAN

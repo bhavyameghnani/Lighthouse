@@ -1,14 +1,16 @@
 """Morning brief: queued items, price moves and proposals, on one phone screen."""
 
 import asyncio
+import logging
 
-from sentinel import store
+from sentinel import portfolio, store
 from sentinel.config import Settings
 from sentinel.governance import check_stop, connect
 from sentinel.ingest import read_holdings
 from sentinel.jobs.alert import Source, compose, holdings_source
 from sentinel.prices import get_move
 
+log = logging.getLogger(__name__)
 MAX_ITEMS = 12
 ALWAYS_SHOWN = ("admin", "watch", "unconfirmed alert", "unsorted news")  # not left to a model
 
@@ -17,6 +19,8 @@ async def price_source(settings: Settings) -> Source:
     def moves() -> list[str]:
         rows = []
         for h in read_holdings(settings):
+            if not h.is_market(h.kind):
+                continue
             move = get_move(settings, h.ticker)
             rows.append(
                 f"{h.name} ({h.weight}% of the portfolio) moved {move.daily_pct:+}% on "
@@ -32,6 +36,10 @@ async def run(settings: Settings) -> str:
     from sentinel.telegram_bot import send, send_proposal
 
     check_stop(settings)
+    try:
+        await asyncio.to_thread(portfolio.refresh, settings)
+    except Exception as error:  # yesterday's weights are good enough for a brief
+        log.warning("weights not refreshed (%s)", type(error).__name__)
     items = store.queued(settings)
     fixed = [x for x in items if x["kind"] in ALWAYS_SHOWN]
     news = [x for x in items if x["kind"] not in ALWAYS_SHOWN]

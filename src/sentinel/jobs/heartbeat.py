@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from sentinel import store
+from sentinel import portfolio, store
 from sentinel.config import Settings
 from sentinel.governance import GovernanceError, check_stop, connect
 from sentinel.ingest import read_holdings
@@ -17,7 +17,7 @@ from sentinel.jobs.alert import Candidate, Source, news_source, raise_alert, rec
 from sentinel.memory import search_events
 from sentinel.models import ask, get_embeddings
 from sentinel.news import NewsItem, holding_patterns, match, topic_patterns
-from sentinel.prices import Move, get_move
+from sentinel.prices import Move, get_move, yahoo_symbol
 from sentinel.tools import untrusted
 
 log = logging.getLogger(__name__)
@@ -151,7 +151,7 @@ async def check_news(settings: Settings, counts: dict[str, int]) -> None:
     held = {h.ticker for h in read_holdings(settings)}
     watched = [w[0] for w in store.watches(settings)] + store.watchlist_topics(settings)
     patterns = (
-        holding_patterns(read_holdings(settings), settings.aliases)
+        holding_patterns(read_holdings(settings), portfolio.aliases(settings))
         | topic_patterns(settings.themes)
         | topic_patterns({w: [w] for w in watched})
     )
@@ -236,7 +236,7 @@ async def check_prices(settings: Settings, counts: dict[str, int]) -> None:
         async with gate:
             return await asyncio.to_thread(get_move, settings, ticker)
 
-    holdings = {h.ticker: h for h in read_holdings(settings)}
+    holdings = {h.ticker: h for h in read_holdings(settings) if h.is_market(h.kind)}
     moves = await asyncio.gather(*(fetch(t) for t in holdings))
     counts["prices_missing"] = moves.count(None)
     silenced = store.muted(settings)
@@ -252,8 +252,7 @@ async def check_prices(settings: Settings, counts: dict[str, int]) -> None:
         stories = store.recent_stories(settings, move.ticker, hours=72)[:3]
         facts = f"{name} ({move.ticker}) moved {change} as of {move.as_of}. "
         facts += "" if stories else "No clear cause was found in the collected headlines."
-        symbol = settings.prices.symbols.get(move.ticker, move.ticker)
-        url = f"https://finance.yahoo.com/quote/{symbol}"
+        url = f"https://finance.yahoo.com/quote/{yahoo_symbol(settings, move.ticker)}"
         sources = [Source(id="price", text=facts, url=url)]
         sources += [news_source(f"news{i}", s) for i, s in enumerate(stories, start=1)]
         event = Candidate(

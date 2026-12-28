@@ -75,6 +75,7 @@ class Observability(BaseModel):
 
 class Prices(BaseModel):
     default_suffix: str = ""
+    currency: str = "INR"  # prices in any other currency are not used to value assets
     symbols: dict[str, str] = {}
 
 

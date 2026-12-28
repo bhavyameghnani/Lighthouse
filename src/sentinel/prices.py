@@ -5,6 +5,7 @@ import logging
 import yfinance
 from pydantic import BaseModel
 
+from sentinel import portfolio
 from sentinel.config import Settings
 
 log = logging.getLogger(__name__)
@@ -19,8 +20,8 @@ class Move(BaseModel):
 
 
 def yahoo_symbol(settings: Settings, ticker: str) -> str:
-    if ticker in settings.prices.symbols:
-        return settings.prices.symbols[ticker]
+    if symbol := portfolio.symbols(settings).get(ticker):
+        return symbol
     return ticker if "." in ticker else ticker + settings.prices.default_suffix
 
 
@@ -53,3 +54,18 @@ def get_move(settings: Settings, ticker: str) -> Move | None:
         return None
     closes = [(str(day.date()), float(c)) for day, c in history["Close"].dropna().items()]
     return compute_move(ticker, closes)
+
+
+def latest_price(settings: Settings, ticker: str) -> tuple[str, float] | None:
+    """The date and value of the last close, if it is in the owner's currency."""
+    try:
+        quote = yfinance.Ticker(yahoo_symbol(settings, ticker))
+        closes = quote.history(period="1mo")["Close"].dropna()
+        currency = quote.history_metadata.get("currency")
+    except Exception as error:  # yfinance raises many types when Yahoo changes something
+        log.warning("no price for %s (%s)", ticker, type(error).__name__)
+        return None
+    if closes.empty or currency != settings.prices.currency:
+        log.warning("no %s price for %s", settings.prices.currency, ticker)
+        return None
+    return str(closes.index[-1].date()), float(closes.iloc[-1])

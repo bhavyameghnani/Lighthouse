@@ -1,11 +1,11 @@
-"""Turn broker CSV exports in data/inbox/ into data/holdings.csv.
+"""Read broker CSV exports, and read and write data/holdings.csv.
 
-Market values are used in memory to compute weights and are never written out.
+Amounts go only to portfolio.py's private database. holdings.csv holds weights.
 """
 
 import csv
 import re
-from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -13,7 +13,8 @@ from sentinel.config import Settings
 from sentinel.governance import check_stop, redact
 from sentinel.models import get_llm
 
-FIELDS = ("ticker", "name", "weight", "asset_class")
+FIELDS = ("ticker", "name", "weight", "asset_class", "kind")
+Kind = Literal["fund", "stock", "bond", "fd", "ppf", "epf", "gold", "cash", "other"]
 
 SYNONYMS: dict[str, tuple[str, ...]] = {
     "ticker": ("ticker", "symbol", "tradingsymbol", "scripcode", "scrip", "instrument", "stocksymbol"),
@@ -26,6 +27,8 @@ SYNONYMS: dict[str, tuple[str, ...]] = {
               "closingprice", "previousclosingprice", "nav", "price"),
     "asset_class": ("assetclass", "assettype", "type", "category", "instrumenttype"),
     "currency": ("currency", "ccy"),
+    "invested": ("invested", "investedvalue", "investedamount", "amountinvested",
+                 "investmentvalue", "investedamt", "costvalue", "purchasevalue", "buyvalue"),
 }
 
 
@@ -43,6 +46,7 @@ class ColumnMap(BaseModel):
     price: str | None = None
     asset_class: str | None = None
     currency: str | None = None
+    invested: str | None = None
 
     def usable(self) -> bool:
         has_value = self.value or (self.quantity and self.price)
@@ -54,6 +58,29 @@ class Holding(BaseModel):
     name: str
     weight: float
     asset_class: str
+    kind: Kind = "fund"  # files written before this column existed held only funds
+
+    @staticmethod
+    def is_market(kind: str) -> bool:
+        """Only these have a market price and are worth looking for in headlines."""
+        return kind in ("fund", "stock")
+
+
+class Position(BaseModel):
+    """One row of an export. 'value' is an amount or a percentage, depending on the file."""
+
+    ticker: str
+    name: str
+    asset_class: str
+    value: float
+    units: float | None = None
+    invested: float | None = None
+
+
+class Export(BaseModel):
+    layout: frozenset[str]
+    positions: list[Position]
+    looks_like_percent: bool
 
 
 def _key(header: str) -> str:
@@ -84,6 +111,7 @@ def map_columns_with_llm(settings: Settings, headers: list[str]) -> ColumnMap:
         "- price: price of one unit today (never the purchase or average price)\n"
         "- asset_class: kind of security, such as equity or bond\n"
         "- currency: currency code\n"
+        "- invested: total amount paid for the position\n"
         "Copy headers exactly. Use each header at most once. Use null when no header fits.\n"
         f"Headers: {headers}"
     )
@@ -99,9 +127,11 @@ def parse_number(text: str) -> float | None:
     return float(cleaned) if re.fullmatch(r"-?(\d+(\.\d*)?|\.\d+)", cleaned) else None
 
 
-def _read_table(settings: Settings, path: Path) -> tuple[list[str], list[dict[str, str]], ColumnMap]:
+def _read_table(
+    settings: Settings, name: str, text: str
+) -> tuple[list[str], list[dict[str, str]], ColumnMap]:
     """Find the header row (exports often start with account details) and the rows below it."""
-    rows = list(csv.reader(path.read_text(encoding="utf-8-sig").splitlines()))
+    rows = list(csv.reader(text.splitlines()))
     rows = [[cell.strip() for cell in row] for row in rows]
     top = [(i, row) for i, row in enumerate(rows[:40]) if sum(map(bool, row)) >= 3]
     confirmed = [ColumnMap(**c) for c in settings.csv_columns]
@@ -114,12 +144,12 @@ def _read_table(settings: Settings, path: Path) -> tuple[list[str], list[dict[st
         # A header row has no numeric cells, unlike the data below it.
         headers = [(i, r) for i, r in top if not any(parse_number(c) is not None for c in r)]
         if not headers:
-            raise IngestError(f"{path.name}: no header row found")
+            raise IngestError(f"{name}: no header row found")
         i, row = headers[0]
         # The local model sometimes confuses price with value, so its guess is never applied.
         guess = map_columns_with_llm(settings, row).model_dump(exclude_none=True)
         raise IngestError(
-            f"{path.name}: unfamiliar columns {row}. Check this guess, correct it, and add it "
+            f"{name}: unfamiliar columns {row}. Check this guess, correct it, and add it "
             f"to csv_columns in config.yaml: {guess}"
         )
     records = [dict(zip(row, cells, strict=False)) for cells in rows[i + 1 :] if any(cells)]
@@ -139,53 +169,64 @@ def _asset_class(raw: str, name: str) -> str:
     return raw.lower() if raw else "equity"
 
 
-def parse_export(settings: Settings, path: Path) -> tuple[frozenset[str], list[tuple[Holding, float]]]:
-    """Read one export. Returns its header set and (holding, market value) pairs."""
-    headers, records, columns = _read_table(settings, path)
+def parse_export(settings: Settings, name: str, content: bytes) -> Export:
+    """Read one export, given its file name and content."""
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise IngestError(f"{name}: not a UTF-8 text file; export it again as CSV") from None
+    headers, records, columns = _read_table(settings, name, text)
 
     def cell(record: dict[str, str], header: str | None) -> str:
         return record.get(header, "") if header else ""
 
-    positions: list[tuple[Holding, float]] = []
+    positions: list[Position] = []
     currencies: set[str] = set()
     for record in records:
-        ticker, name = cell(record, columns.ticker), cell(record, columns.name)
-        label = ticker or name
+        ticker, security = cell(record, columns.ticker), cell(record, columns.name)
+        label = ticker or security
         if not label or re.match(r"(grand |sub ?)?total\b", label, re.IGNORECASE):
             continue
+        units = parse_number(cell(record, columns.quantity))
         value = parse_number(cell(record, columns.value))
-        if value is None and columns.quantity and columns.price:
-            quantity = parse_number(cell(record, columns.quantity))
+        if value is None and units is not None:
             price = parse_number(cell(record, columns.price))
-            value = quantity * price if quantity is not None and price is not None else None
+            value = units * price if price is not None else None
         if value is None:
             # Footnotes fill one cell; a real position we cannot value must not vanish silently.
             if sum(map(bool, record.values())) < 3:
                 continue
-            raise IngestError(f"{path.name}: no market value for {redact(label)}")
+            raise IngestError(f"{name}: no market value for {redact(label)}")
         if value <= 0:
             continue
         currencies.add(cell(record, columns.currency).upper())
-        holding = Holding(
-            ticker=redact(ticker.upper() or name),
-            name=redact(name or ticker),
-            weight=0,
-            asset_class=redact(_asset_class(cell(record, columns.asset_class), name)),
-        )
-        positions.append((holding, value))
+        positions.append(Position(
+            ticker=redact(ticker.upper() or security),
+            name=redact(security or ticker),
+            asset_class=redact(_asset_class(cell(record, columns.asset_class), security)),
+            value=value,
+            units=units if units and units > 0 else None,
+            invested=parse_number(cell(record, columns.invested)),
+        ))
     if len(currencies - {""}) > 1:
-        raise IngestError(f"{path.name}: mixed currencies {sorted(currencies)} are not supported")
+        raise IngestError(f"{name}: mixed currencies {sorted(currencies)} are not supported")
     if not positions:
-        raise IngestError(f"{path.name}: no holdings found")
-    return frozenset(headers), positions
+        raise IngestError(f"{name}: no holdings found")
+    # Percentages come as one column adding up to 100; quantity × price is always an amount.
+    total = sum(p.value for p in positions)
+    percent = bool(columns.value) and not columns.quantity and abs(total - 100) <= 2
+    return Export(layout=frozenset(headers), positions=positions, looks_like_percent=percent)
 
 
 def ingest(settings: Settings) -> tuple[list[Holding], list[str]]:
-    """Rebuild holdings.csv from the inbox. Returns the holdings and any skipped files.
+    """Load the inbox into the portfolio. Returns the holdings and any skipped files.
 
     Exports with the same columns are treated as versions of one report: the newest wins.
-    Exports with different columns (another broker) are combined.
+    Exports with different columns (another broker) are combined. Assets that came from the inbox
+    and are no longer in it are removed; assets added in the admin UI are kept.
     """
+    from sentinel import portfolio  # imported here: portfolio.py uses this module
+
     check_stop(settings)
     inbox = settings.root / "data" / "inbox"
     files = sorted(
@@ -195,25 +236,28 @@ def ingest(settings: Settings) -> tuple[list[Holding], list[str]]:
     )
     if not files:
         raise IngestError("no CSV files in data/inbox/")
-    seen: set[frozenset[str]] = set()
+    exports: dict[frozenset[str], Export] = {}
     skipped: list[str] = []
-    totals: dict[str, float] = {}
-    merged: dict[str, Holding] = {}
     for path in files:
-        layout, positions = parse_export(settings, path)
-        if layout in seen:
+        export = parse_export(settings, path.name, path.read_bytes())
+        if export.layout in exports:
             skipped.append(path.name)
-            continue
-        seen.add(layout)
-        for holding, value in positions:
-            merged.setdefault(holding.ticker, holding)
-            totals[holding.ticker] = totals.get(holding.ticker, 0) + value
-    grand_total = sum(totals.values())
-    holdings = [
-        h.model_copy(update={"weight": round(100 * totals[t] / grand_total, 2)})
-        for t, h in merged.items()
+        else:
+            exports[export.layout] = export
+    if len({e.looks_like_percent for e in exports.values()}) > 1:
+        raise IngestError("some files hold percentages and others amounts; use one or the other")
+    positions = [p for e in exports.values() for p in e.positions]
+    present = {p.ticker for p in positions}
+    gone = [
+        a.ticker for a in portfolio.assets(settings)
+        if a.source == "inbox" and a.ticker not in present
     ]
-    holdings.sort(key=lambda h: -h.weight)
+    percent = next(iter(exports.values())).looks_like_percent
+    summary = portfolio.apply_import(settings, positions, percent, "inbox", gone)
+    return summary.holdings, skipped
+
+
+def write_holdings(settings: Settings, holdings: list[Holding]) -> None:
     out = settings.root / "data" / "holdings.csv"
     draft = out.with_suffix(".tmp")
     with draft.open("w", newline="") as f:
@@ -221,7 +265,6 @@ def ingest(settings: Settings) -> tuple[list[Holding], list[str]]:
         writer.writeheader()
         writer.writerows(h.model_dump() for h in holdings)
     draft.replace(out)
-    return holdings, skipped
 
 
 def read_holdings(settings: Settings) -> list[Holding]:
