@@ -10,16 +10,17 @@ transfers money, or logs in to a bank or broker, and it does not give investment
 
 > **Status:** the agent, jobs and Telegram bot work and are being tested in shadow mode, where
 > alerts are logged but not sent. Starting automatically at boot (launchd) is not built yet.
+> Development is paused. The market scout works in manual runs and is off by default.
 
 [Architecture](#architecture) · [Relation to the paper](#relation-to-building-persistent-agents) ·
 [Setup](#setup) · [Admin UI](#admin-ui) · [Commands](#commands) · [Privacy](#privacy) · [Known limits](#known-limits)
 
 ## Architecture
 
-![Lighthouse architecture: sources are collected and triaged on the Mac, pass limits in code, are written and verified with Claude Haiku, and reach the owner through the Sentinel bot; feedback feeds nightly dreaming, which updates memory](docs/architecture.svg)
+![Lighthouse architecture: sources are collected and triaged on the Mac, pass limits in code, are written and verified with Claude Haiku, and reach the owner through the Sentinel bot; feedback feeds nightly dreaming, which updates memory; an optional market scout adds findings from public articles](docs/architecture.svg)
 
-Yellow marks where rules are enforced in code; blue marks services outside your Mac. Dreaming and
-the terminal agent also use Claude Haiku.
+Yellow marks where rules are enforced in code; blue marks services outside your Mac;
+purple marks the optional scout. Dreaming, the terminal agent and the scout also use Claude Haiku.
 
 1. **Collect.** Headlines are de-duplicated and matched to your holdings, watchlist, watches and
    themes, and to the larger sectors and top companies inside your funds.
@@ -33,9 +34,19 @@ the terminal agent also use Claude Haiku.
 5. **Learn.** Overnight, Lighthouse turns repeated feedback into scoring rules, updates its
    narratives and stores events. It can only *propose* threshold changes; you approve them.
 
-An optional [market scout](scout/README.md), built on LangSmith Managed Agents (beta), reads whole
-public articles before the brief. It never learns what you hold: your Mac fetches all its findings
-and filters them. It is off by default, and everything works without it.
+### The market scout (optional)
+
+RSS gives only headlines and summaries. The [market scout](scout/README.md), a small agent built on
+LangSmith Managed Agents (beta), opens the public articles that matter and saves passages from them.
+
+- **It never learns what you hold.** It covers every sector, and Lighthouse sends it the same fixed
+  requests whatever is in your portfolio. Filtering happens in the main program.
+- **It adds evidence, not authority.** Code copies the passages from the page, and lines written from
+  them still go through the verifier.
+- **It can fail safely.** If it is off or broken, the brief goes out as before.
+
+It splits the work: a ready-made agent platform for public research, and our own code for anything
+private. It runs locally with the beta's development server and is not deployed.
 
 **Silence is the normal result.** Most heartbeats end in `HEARTBEAT_OK` and send nothing.
 
@@ -49,7 +60,7 @@ with LangChain. The paper describes four pillars:
 | Pillar | In Lighthouse | Coverage |
 |---|---|---|
 | **Goal-oriented:** a goal is an ongoing outcome, not one task | The mandate in [`AGENTS.md`](AGENTS.md): never miss a material event, never be bothered by noise. Judged by usefulness, not by number of alerts | Yes; missed events are not measured |
-| **Always-on:** event-driven, highly available, proactive | News polling, a 30-minute heartbeat, scheduled jobs, and watches the agent can set for itself | Partly: polling rather than push events, one Mac, no start at boot yet |
+| **Always-on:** event-driven, highly available, proactive | News polling, a 30-minute heartbeat, scheduled jobs, and watches the agent can set for itself | Partly: polling rather than push events, one Mac, no start at boot yet. The optional scout uses Managed Agents schedules |
 | **Improves over time:** memory and dreaming | User, agent and read-only organisation memory, consolidated by a nightly [dreaming](DREAMING.md) job | Yes |
 | **Multiplayer and multi-surface** | One owner, on Telegram and in the terminal | Deliberately minimal: this is private, personal data |
 
@@ -91,6 +102,7 @@ Times are set in `config.yaml` and use its timezone.
 |---|---|---|
 | Every 15 min | `news`: collect headlines | none |
 | Every 30 min | `heartbeat`: triage news, prices, watches and deadlines | local; Haiku for alerts |
+| 07:30, Mon–Fri | market scout, if it is running: read public articles | Haiku |
 | 08:30, Mon–Fri | `brief`: morning brief with a sector section | Haiku |
 | 10:00, Sunday | `weekly`: allocation drift, watches and metrics | Haiku |
 | 10:00, 1st of the month | `monthly`: bills, renewals and SIPs | none |
@@ -129,6 +141,8 @@ Telegram bot from [@BotFather](https://t.me/BotFather).
 6. Run `uv run sentinel web`, open http://127.0.0.1:8765 and add your assets, or import a CSV export.
    It needs a symbol or name, and a market value or a quantity and price. Values can be percentages.
 7. Check the setup with `uv run python ops/check_phase1.py`, then start it with `uv run sentinel`.
+8. Optional: run `uv run sentinel scout` in another terminal and set `scout: enabled: true` in
+   `config.yaml`. See [scout/README.md](scout/README.md).
 
 ## Admin UI
 
@@ -168,6 +182,7 @@ Set `shadow_mode: false` in `config.yaml` to start sending alerts.
 | Raw CSV exports | Stay on the Mac; files imported in the admin UI are not kept. For unfamiliar layouts, the local model sees only the column names |
 | Symbols, names, weights, sector shares, your watchlist, headlines, and the files in `memories/` | Amazon Bedrock |
 | Symbols of your assets, watchlist stocks and companies inside your funds | Yahoo Finance |
+| Public headlines and articles read by the scout, and its notes on them | Amazon Bedrock; nothing about you is included |
 | Briefs and alerts | Telegram |
 | Timings, model names and token counts | LangSmith, if a key is set |
 
