@@ -156,6 +156,14 @@ company_names:
 #   - {ticker: "Share", quantity: "Held", price: "Rate Today"}
 csv_columns: []
 
+# The market scout in scout/ (LangSmith Managed Agents, beta). It sees public news only.
+# Start it with 'sentinel scout', then set enabled to true.
+scout:
+  enabled: false
+  url: "http://127.0.0.1:2024"
+  max_age_hours: 36
+  monthly_budget_usd: 2         # on top of bedrock_monthly_budget_usd
+
 prices:
   default_suffix: ".NS"         # Yahoo suffix for plain tickers (NSE); "" for US
   symbols: {}                   # Yahoo symbols by ticker, for funds; see config.local.yaml

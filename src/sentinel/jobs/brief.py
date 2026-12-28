@@ -3,9 +3,9 @@
 import asyncio
 import logging
 
-from sentinel import portfolio, store
+from sentinel import portfolio, scout, store
 from sentinel.config import Settings
-from sentinel.governance import check_stop, connect
+from sentinel.governance import GovernanceError, check_stop, connect
 from sentinel.ingest import read_holdings
 from sentinel.jobs import sector_watch
 from sentinel.jobs.alert import Draft, Line, Source, holdings_source, render, verify, write
@@ -57,7 +57,13 @@ async def run(settings: Settings) -> str:
         await asyncio.to_thread(portfolio.refresh, settings)
     except Exception as error:  # yesterday's weights are good enough for a brief
         log.warning("weights not refreshed (%s)", type(error).__name__)
-    items = store.queued(settings)
+    try:
+        await asyncio.to_thread(scout.sync, settings)
+    except GovernanceError:
+        raise
+    except Exception as error:  # the scout is an extra; the brief goes out without it
+        log.warning("scout findings not used (%s)", type(error).__name__)
+    items = scout.with_passages(settings, store.queued(settings))
     fixed = [x for x in items if x["kind"] in ALWAYS_SHOWN]
     news = [x for x in items if x["kind"] not in (*ALWAYS_SHOWN, "sector")]
     sector_news = [x for x in items if x["kind"] == "sector"]

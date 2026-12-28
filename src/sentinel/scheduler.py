@@ -40,9 +40,13 @@ async def _exclusive(settings: Settings) -> AsyncIterator[None]:
 
 
 async def _poll_news(settings: Settings) -> str:
+    from sentinel import scout
     from sentinel.news import poll
 
-    return f"{len(await asyncio.to_thread(poll, settings))} new headlines"
+    result = f"{len(await asyncio.to_thread(poll, settings))} new headlines"
+    if settings.scout.enabled:
+        result += f"; scout: {await asyncio.to_thread(scout.sync, settings)}"
+    return result
 
 
 async def run_job(name: str) -> str:

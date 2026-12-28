@@ -126,6 +126,7 @@ def prune(settings: Settings) -> str:
         old = (store.now_utc() - timedelta(days=120)).isoformat()
         db.execute("DELETE FROM triage WHERE ts < ?", (old,))
         db.execute("DELETE FROM news WHERE fetched_at < ?", (old,))
+        db.execute("DELETE FROM scout_findings WHERE saved_at < ?", (old,))
     path = settings.root / "memories/agent/watchlist.md"
     limit = (store.now_utc() - timedelta(days=60)).date().isoformat()
     dropped, kept = [], []

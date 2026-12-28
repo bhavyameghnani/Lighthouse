@@ -33,6 +33,10 @@ the terminal agent also use Claude Haiku.
 5. **Learn.** Overnight, Lighthouse turns repeated feedback into scoring rules, updates its
    narratives and stores events. It can only *propose* threshold changes; you approve them.
 
+An optional [market scout](scout/README.md), built on LangSmith Managed Agents (beta), reads whole
+public articles before the brief. It never learns what you hold: your Mac fetches all its findings
+and filters them. It is off by default, and everything works without it.
+
 **Silence is the normal result.** Most heartbeats end in `HEARTBEAT_OK` and send nothing.
 
 ## Relation to *Building Persistent Agents*
@@ -72,6 +76,7 @@ that does the routine sorting and a cloud model that is called only when there i
 | Rules and preferences | Markdown files in `memories/`, which you can edit |
 | Prices and fund contents | `yfinance` (unofficial Yahoo Finance data) |
 | Channel | Telegram bot that answers only its owner |
+| Market scout | LangSmith Managed Agents (beta), run locally, optional |
 | Admin UI | FastAPI and plain HTML, CSS and JavaScript, on 127.0.0.1 only |
 | Scheduling | APScheduler |
 | Tracing | LangSmith, optional, with inputs and outputs hidden |
@@ -142,6 +147,8 @@ bills. It is separate from the bot, so either can run without the other.
 |---|---|
 | `uv run sentinel` | Start the bot and scheduler; Ctrl-C stops them |
 | `uv run sentinel web` | Start the admin UI |
+| `uv run sentinel scout` | Start the optional market scout |
+| `uv run sentinel scout now` | Ask the running scout for a scan |
 | `uv run sentinel run <job>` | Run one job from the schedule now |
 | `uv run sentinel ingest` | Import the CSV files in `data/inbox/` without the admin UI |
 | `uv run sentinel ask "<question>"` | One agent turn; its answer is not run through the verifier |
@@ -198,9 +205,11 @@ Approved threshold changes are written to `config.yaml`, which is tracked.
 │   ├── sectors.py       what the funds hold, and news that concerns it
 │   ├── goals.py         edits the tables in goals.md
 │   ├── web/             admin UI
+│   ├── scout.py         client for the market scout
 │   ├── store.py         queue, triage, watchlist, mutes and feedback in SQLite
 │   ├── ingest.py  news.py  prices.py
 │   └── models.py  config.py  telegram_bot.py
+├── scout/               the market scout, a separate project with its own packages
 ├── ops/                 live checks that use real models
 └── tests/               unit tests; no network or models
 ```
@@ -209,6 +218,7 @@ Approved threshold changes are written to `config.yaml`, which is tracked.
 
 ```
 uv run pytest                        # unit tests
+(cd scout && uv run pytest)          # the scout's own tests
 uv run python ops/check_triage.py    # local model against labelled, invented headlines
 uv run python ops/check_jobs.py      # every job with real models, in a temporary copy
 ```
@@ -223,5 +233,6 @@ uv run python ops/check_jobs.py      # every job with real models, in a temporar
 - Storing events in Cognee takes about 10 seconds each, so it happens overnight.
 - In `data/inbox/`, two CSV exports with identical columns count as versions of one report; only the newest is used.
 - Jobs do not run while the Mac is asleep.
+- The scout uses a beta package and a development server, and has its own budget on top of the main one.
 
 This is a personal project, not financial advice.

@@ -3,6 +3,8 @@
 sentinel                    start the bot and the scheduler
 sentinel run <job>          run one job now: news, heartbeat, brief, weekly, monthly, dreaming
 sentinel web                open the admin UI on this Mac
+sentinel scout              run the market scout on this Mac (Managed Agents beta)
+sentinel scout now          ask the running scout for a scan
 sentinel ingest             rebuild holdings.csv from data/inbox/
 sentinel ask "<question>"   one agent turn in the terminal
 sentinel resume             finish an agent turn that was interrupted
@@ -74,6 +76,10 @@ async def command(args: list[str]) -> str:
             holdings, skipped = ingest(settings)
             rows = [f"{h.ticker:12} {h.weight:6.2f}%  {h.name}" for h in holdings]
             return "\n".join([*rows, *(f"skipped older file: {name}" for name in skipped)])
+        case ["scout", "now"]:
+            from sentinel.scout import scan_now
+
+            return await asyncio.to_thread(scan_now, settings)
         case ["ask", question]:
             from sentinel.agent import run_turn
 
@@ -101,6 +107,10 @@ def main() -> None:
 
         serve_web(get_settings())
         return
+    if args == ["scout"]:
+        from sentinel.scout import serve as serve_scout
+
+        raise SystemExit(serve_scout(get_settings()))
     result = asyncio.run(command(args))
     print(result)
     if result.startswith("failed"):

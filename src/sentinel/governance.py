@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS stock_watch(
     ticker TEXT PRIMARY KEY, name TEXT, aliases TEXT, reason TEXT, created TEXT);
 CREATE TABLE IF NOT EXISTS fund_profiles(
     ticker TEXT PRIMARY KEY, profile TEXT, fetched_at TEXT, checked_at TEXT);
+CREATE TABLE IF NOT EXISTS scout_findings(
+    url TEXT PRIMARY KEY, saved_at TEXT, sector TEXT, passages TEXT);
 CREATE TABLE IF NOT EXISTS mutes(target TEXT PRIMARY KEY, until TEXT);
 CREATE TABLE IF NOT EXISTS proposals(
     id INTEGER PRIMARY KEY, ts TEXT, name TEXT, value REAL, reason TEXT, status TEXT);

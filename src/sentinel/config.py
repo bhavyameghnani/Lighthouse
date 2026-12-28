@@ -89,6 +89,13 @@ class Web(BaseModel):
     port: int = 8765  # the admin UI always listens on this Mac only
 
 
+class Scout(BaseModel):
+    enabled: bool = False
+    url: str = "http://127.0.0.1:2024"
+    max_age_hours: int = 36
+    monthly_budget_usd: float = Field(default=2, gt=0)
+
+
 class Schedules(BaseModel, extra="allow"):
     timezone: str
 
@@ -108,6 +115,7 @@ class Settings(BaseModel):
     csv_columns: list[dict[str, str]] = []
     prices: Prices = Prices()
     web: Web = Web()
+    scout: Scout = Scout()
     root: Path = ROOT
 
     @property
